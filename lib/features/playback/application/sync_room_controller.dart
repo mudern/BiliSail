@@ -298,8 +298,12 @@ class SyncRoomController extends ChangeNotifier {
       return;
     }
     _connection = connection;
+    // Every callback carries its attempt number, so a frame from a
+    // superseded connection or a page that went away is dropped on arrival.
     _incoming = connection.messages.listen(
-      _onMessage,
+      (message) {
+        if (!_stale(attempt)) _onMessage(message);
+      },
       onError: (Object _) => _onDropped(attempt),
       onDone: () => _onDropped(attempt),
     );
@@ -401,7 +405,8 @@ class SyncRoomController extends ChangeNotifier {
     final playback = update.playback;
     // Member list churn makes the server resend the current playback. It is
     // the same command, not a new one, so do not hand it to the player again.
-    final unchanged = playback != null && playback.isSameUpdate(previous!);
+    final unchanged =
+        playback != null && previous != null && playback.isSameUpdate(previous);
     _publish(
       _state.withRoomUpdate(
         members: update.members,
