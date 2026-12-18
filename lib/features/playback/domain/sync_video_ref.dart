@@ -38,9 +38,16 @@ final class SyncVideoRef {
   }
 
   /// Whether [other] is this same video and same part.
-  bool matches(SyncVideoRef other) =>
-      bvid == other.bvid &&
-      (cid != null ? cid == other.cid : page == other.page);
+  ///
+  /// The local player always knows its [cid]; a share URL from the browser
+  /// extension often names only the video and, at most, a page number. So the
+  /// two references are matched on whatever they have in common: the same
+  /// [cid] settles it, and otherwise both must resolve to the same page.
+  bool matches(SyncVideoRef other) {
+    if (bvid != other.bvid) return false;
+    if (cid != null && other.cid != null) return cid == other.cid;
+    return page == other.page;
+  }
 
   /// Parses a page URL shared by another member. Returns null for anything
   /// that is not a plain UGC video: bangumi, festival, live and foreign hosts

@@ -113,6 +113,28 @@ void main() {
         isFalse,
       );
     });
+
+    test('matches a plain share URL against the first part played locally', () {
+      // The local player knows the cid; a share from the browser extension
+      // names only the video. Both are the first part, so they are the same.
+      const local = SyncVideoRef(bvid: _bvid, page: 1, cid: '42');
+      expect(
+        SyncVideoRef.parse('https://www.bilibili.com/video/$_bvid')!
+            .matches(local),
+        isTrue,
+      );
+      expect(local.matches(const SyncVideoRef(bvid: _bvid)), isTrue);
+      expect(
+        SyncVideoRef.parse('https://www.bilibili.com/video/$_bvid?p=2')!
+            .matches(local),
+        isFalse,
+      );
+      expect(
+        SyncVideoRef.parse('https://www.bilibili.com/video/$_bvid?cid=43')!
+            .matches(local),
+        isFalse,
+      );
+    });
   });
 
   group('SyncPlayback', () {
