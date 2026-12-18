@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:bili_player/bili_player.dart';
 import 'package:bilisail/features/playback/application/sync_player_binding.dart';
 import 'package:bilisail/features/playback/domain/sync_room.dart';

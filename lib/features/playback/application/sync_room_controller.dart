@@ -53,13 +53,12 @@ class SyncRoomController extends ChangeNotifier {
     required this.environment,
     required this.session,
     required this.isCurrent,
-    required SyncOpenVideo openVideo,
+    required this._openVideo,
     this.connectTimeout = const Duration(seconds: 15),
     this.heartbeatInterval = const Duration(seconds: 4),
     Duration Function()? monotonicNow,
     int Function()? wallClockMilliseconds,
-  }) : _openVideo = openVideo, // Kept as a field: it changes with the page.
-       _now = monotonicNow ?? _stopwatchClock(),
+  }) : _now = monotonicNow ?? _stopwatchClock(),
        _wall = wallClockMilliseconds ?? _systemWallClock() {
     _binding = SyncPlayerBinding(
       session: session,
@@ -244,6 +243,20 @@ class SyncRoomController extends ChangeNotifier {
 
   /// Leaves the current room, if any. Always safe to call.
   Future<void> leave() async {
+    final (connection, credentials) = _detach();
+    await _close(connection, credentials);
+    if (!_disposed && _state.phase != SyncRoomPhase.idle) {
+      _publish(_state.endedWith(null));
+    }
+  }
+
+  /// Stops every timer and subscription and forgets the connection, all
+  /// synchronously. Returns what still has to be closed politely.
+  ///
+  /// Kept free of awaits on purpose: `dispose` cannot wait, and under a
+  /// paused event loop an `async` body might never get to run. Everything
+  /// that must happen no matter what happens here.
+  (SyncRoomConnection?, SyncCredentials?) _detach() {
     ++_attempt;
     _connectTimer?.cancel();
     _connectTimer = null;
@@ -252,22 +265,27 @@ class SyncRoomController extends ChangeNotifier {
     final credentials = _credentials;
     _connection = null;
     _credentials = null;
-    await _incoming?.cancel();
+    // Cancelling a broadcast subscription is synchronous for this stream;
+    // the returned future only waits for the listener's cleanup.
+    unawaited(_incoming?.cancel());
     _incoming = null;
-    if (connection != null) {
-      // Tell the server we left on purpose so the other members see it at
-      // once rather than after the socket times out.
-      if (credentials != null) {
-        connection.send(_codec.leaveRoom(credentials.memberToken));
-      }
-      await connection.close();
-    }
     _sequence = 0;
     _followedUrl = null;
     _binding.sharedVideoChanged(null);
-    if (!_disposed && _state.phase != SyncRoomPhase.idle) {
-      _publish(_state.endedWith(null));
+    return (connection, credentials);
+  }
+
+  Future<void> _close(
+    SyncRoomConnection? connection,
+    SyncCredentials? credentials,
+  ) async {
+    if (connection == null) return;
+    // Tell the server we left on purpose so the other members see it at
+    // once rather than after the socket times out.
+    if (credentials != null) {
+      connection.send(_codec.leaveRoom(credentials.memberToken));
     }
+    await connection.close();
   }
 
   Future<void> _begin(Uri server, ({String code, String token})? invite) async {
@@ -432,6 +450,15 @@ class SyncRoomController extends ChangeNotifier {
     });
   }
 
+  /// Opens the room's shared video on the user's request, such as through
+  /// the dialog's button after an automatic follow was declined or missed.
+  void openShared() {
+    final shared = _state.shared;
+    if (_disposed || shared == null || !isCurrent()) return;
+    _followedUrl = shared.url.toString();
+    _openVideo(shared);
+  }
+
   void _onMemberEvent() {
     if (!_state.isJoined) return;
     // The server may follow a member change with a full state. Request the
@@ -482,9 +509,12 @@ class SyncRoomController extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
+    // Detach first, synchronously, so no timer or subscription outlives this
+    // object even if the event loop never yields again.
+    final (connection, credentials) = _detach();
     _disposed = true;
-    unawaited(leave());
     _binding.dispose();
+    unawaited(_close(connection, credentials));
     super.dispose();
   }
 }
