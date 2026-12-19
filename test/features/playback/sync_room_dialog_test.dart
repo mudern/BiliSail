@@ -70,12 +70,10 @@ void main() {
     transport = FakeSyncTransport();
     connection = FakeSyncConnection();
     transport.next = connection;
-    controller = SyncRoomController(
-      environment: FakeSyncEnvironment(transport),
-      session: session,
-      isCurrent: () => true,
-      openVideo: (_) {},
-    );
+    controller = SyncRoomController(environment: FakeSyncEnvironment(transport))
+      ..attach(
+        SyncRoomPage(session: session, isLive: () => true, openVideo: (_) {}),
+      );
   });
 
   // `tearDown` runs after the framework checks for pending timers, so each

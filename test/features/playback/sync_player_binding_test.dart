@@ -201,5 +201,65 @@ void main() {
       );
       expect(reported, isEmpty);
     });
+
+    test(
+      'brings a player in step once it has loaded the shared video',
+      () async {
+        // A page that just opened the shared video has nothing to match it
+        // against yet, so the room's playback has to wait for the video.
+        session
+          ..video = null
+          ..part = null;
+        create();
+        binding.onRemotePlayback(_remote(position: 120, seek: true));
+        await Future<void>.delayed(Duration.zero);
+        expect(session.calls, isEmpty);
+        session
+          ..video = syncTestDetail()
+          ..part = syncTestDetail().parts.first;
+        session.report(phase: PlaybackPhase.playing);
+        await Future<void>.delayed(Duration.zero);
+        expect(session.calls, contains('seek:120'));
+        expect(reported, isEmpty);
+      },
+    );
+
+    test('counts a waiting playback from when the room sent it', () async {
+      session
+        ..video = null
+        ..part = null;
+      create();
+      binding.onRemotePlayback(
+        _remote(position: 60, playing: true, seek: true),
+      );
+      clock.advance(const Duration(seconds: 10));
+      session
+        ..video = syncTestDetail()
+        ..part = syncTestDetail().parts.first;
+      session.report(phase: PlaybackPhase.playing);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.calls, contains('seek:70'));
+    });
+
+    test(
+      'leaves a late player alone when the playback is for another video',
+      () async {
+        session
+          ..video = null
+          ..part = null;
+        create();
+        binding.onRemotePlayback(
+          _remote(position: 60, seek: true).copyWith(
+            url: Uri.parse('https://www.bilibili.com/video/BV1GJ411x7h7'),
+          ),
+        );
+        session
+          ..video = syncTestDetail()
+          ..part = syncTestDetail().parts.first;
+        session.report(phase: PlaybackPhase.playing);
+        await Future<void>.delayed(Duration.zero);
+        expect(session.calls, isEmpty);
+      },
+    );
   });
 }

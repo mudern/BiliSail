@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_player/bili_player.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/app_failure.dart';
 import '../data/io_sync_room_transport.dart';
@@ -48,49 +49,62 @@ bool canWatchTogether(PlaybackSession session) =>
     session.contentTarget is! OfflinePlaybackTarget &&
     !session.isCastingRemotely;
 
-/// Drives one watch-together room for one playback owner.
+/// What one playback page offers to the room.
+///
+/// The room outlives the page it was opened on: following a shared video takes
+/// the user to another page, and the room has to move with them. A page is
+/// live while the user is on it or its sound is the one playing.
+final class SyncRoomPage {
+  SyncRoomPage({
+    required this.session,
+    required this.isLive,
+    required this.openVideo,
+  });
+
+  final PlaybackSession session;
+  final bool Function() isLive;
+
+  /// Opens a video the way this page opens any other, through navigation.
+  final SyncOpenVideo openVideo;
+}
+
+/// Drives the app's one watch-together room.
 ///
 /// The controller owns the protocol state: connecting, joining, sharing and
-/// leaving. It also owns a [SyncPlayerBinding], so play, pause, seek and rate
-/// changes travel both ways while the shared video matches the local one.
+/// leaving. Playback pages attach themselves with [attach]; the newest live
+/// page provides the player that a [SyncPlayerBinding] keeps in step with the
+/// room, both ways, while the shared video matches the local one. The room is
+/// left shortly after the last page is gone.
 ///
-/// Lifecycle follows the casting controller: the page creates it, passes an
-/// [isCurrent] guard, and disposes it when the page goes away. Every late
-/// callback re-checks that guard together with a per-attempt counter, so a
-/// response for a closed page or a previous connection can never touch newer
-/// state.
+/// Every late callback carries the attempt it belongs to, so a response for a
+/// previous connection can never touch newer state. Detach is synchronous, so
+/// no timer or subscription outlives the controller.
 class SyncRoomController extends ChangeNotifier {
   SyncRoomController({
     required this.environment,
-    required this.session,
-    required this.isCurrent,
-    required this._openVideo,
     this.connectTimeout = const Duration(seconds: 15),
     this.heartbeatInterval = const Duration(seconds: 4),
+    this.emptyGrace = const Duration(seconds: 2),
     Duration Function()? monotonicNow,
     int Function()? wallClockMilliseconds,
   }) : _now = monotonicNow ?? _stopwatchClock(),
-       _wall = wallClockMilliseconds ?? _systemWallClock() {
-    _binding = SyncPlayerBinding(
-      session: session,
-      selfId: () => _credentials?.memberId,
-      now: _now,
-      onLocalChange: _onLocalChange,
-    );
-  }
+       _wall = wallClockMilliseconds ?? _systemWallClock();
 
   final SyncRoomEnvironment environment;
-  final PlaybackSession session;
-
-  /// False once the owning page is gone or its account changed.
-  final bool Function() isCurrent;
   final Duration connectTimeout;
   final Duration heartbeatInterval;
   final Duration Function() _now;
   final int Function() _wall;
-  final void Function(SyncVideoRef video) _openVideo;
   final _codec = const SyncRoomCodec();
-  late final SyncPlayerBinding _binding;
+
+  /// How long the room waits for another page after the last one is gone.
+  final Duration emptyGrace;
+
+  /// Pages that can show the room, oldest first.
+  final _pages = <SyncRoomPage>[];
+
+  /// Bound to the player of the live page; null while no page is live.
+  SyncPlayerBinding? _binding;
 
   static Duration Function() _stopwatchClock() {
     final clock = Stopwatch()..start();
@@ -114,15 +128,76 @@ class SyncRoomController extends ChangeNotifier {
   /// Room state for the dialog to render.
   SyncRoomState get state => _state;
 
-  /// Video the player is showing, when a room could sync it.
-  SyncVideoRef? get currentVideo => _binding.currentVideo;
+  /// Video the player of the live page is showing, when a room could sync it.
+  SyncVideoRef? get currentVideo => _binding?.currentVideo;
 
-  /// True while the local player is showing the room's shared video.
-  bool get followsShared => _binding.followsShared;
+  /// True while that player is showing the room's shared video.
+  bool get followsShared => _binding?.followsShared ?? false;
 
-  /// False once the owning page is gone or the account changed. The page
-  /// uses it to discard a controller whose room can no longer be shown.
-  bool get isValid => !_disposed && isCurrent();
+  /// Puts [page] last among the pages, so it is the one the room follows
+  /// while it is live. Safe to call again on every return to the page.
+  void attach(SyncRoomPage page) {
+    if (_disposed) return;
+    _pages
+      ..remove(page)
+      ..add(page);
+    _emptyTimer?.cancel();
+    _emptyTimer = null;
+    _retarget();
+    // The user may be back on a page that was hidden when a share arrived.
+    _followShared(_state.shared);
+  }
+
+  /// Takes [page] away. The room is left once no page is left to show it,
+  /// after [emptyGrace]: a page that replaces this one, as following a shared
+  /// video does, only attaches once its first frame is up.
+  void detach(SyncRoomPage page) {
+    if (_disposed || !_pages.remove(page)) return;
+    if (_pages.isNotEmpty) {
+      _retarget();
+      return;
+    }
+    _binding?.dispose();
+    _binding = null;
+    if (_state.phase == SyncRoomPhase.idle) return;
+    _emptyTimer?.cancel();
+    _emptyTimer = Timer(emptyGrace, () {
+      _emptyTimer = null;
+      if (!_disposed && _pages.isEmpty) unawaited(leave());
+    });
+  }
+
+  /// The page the user is on: the newest attached page that is live.
+  SyncRoomPage? get _livePage {
+    for (var i = _pages.length - 1; i >= 0; i--) {
+      if (_pages[i].isLive()) return _pages[i];
+    }
+    return null;
+  }
+
+  /// Binds the player of the live page, dropping the one bound before. A
+  /// freshly bound player is told where the room is, so it falls in line as
+  /// soon as it is ready.
+  void _retarget() {
+    if (_disposed) return;
+    final session = _livePage?.session;
+    if (identical(session, _binding?.session)) return;
+    _binding?.dispose();
+    final binding = session == null
+        ? null
+        : SyncPlayerBinding(
+            session: session,
+            selfId: () => _credentials?.memberId,
+            now: _now,
+            onLocalChange: _onLocalChange,
+          );
+    _binding = binding;
+    if (binding == null) return;
+    binding.sharedVideoChanged(_state.shared);
+    binding.onRemotePlayback(_state.playback);
+    notifyListeners();
+    _followShared(_state.shared);
+  }
 
   // ---------------------------------------------------------------------------
   // Sharing and outbound updates
@@ -131,21 +206,23 @@ class SyncRoomController extends ChangeNotifier {
   /// Shares the video being played with the room at its present position.
   void shareCurrent() {
     final credentials = _credentials;
-    final video = currentVideo;
-    if (credentials == null || video == null) return;
-    final change = _localChange(userInitiated: true);
+    final binding = _binding;
+    if (credentials == null || binding == null) return;
+    final video = binding.currentVideo;
+    if (video == null) return;
+    final change = _localChange(binding, userInitiated: true);
     if (change == null) return;
     _connection?.send(
       _codec.shareVideo(
         memberToken: credentials.memberToken,
         video: video,
-        title: _shareTitle,
+        title: _shareTitle(binding.session),
         playback: _outgoing(change, credentials, seek: false, rate: false),
       ),
     );
   }
 
-  String get _shareTitle {
+  static String _shareTitle(PlaybackSession session) {
     final title = (session.contentTitle ?? session.detail?.summary.title ?? '')
         .trim();
     if (title.isEmpty) return 'BiliSail';
@@ -177,7 +254,7 @@ class SyncRoomController extends ChangeNotifier {
     _heartbeat = Timer.periodic(heartbeatInterval, (_) {
       final credentials = _credentials;
       if (_disposed || credentials == null) return;
-      final change = _binding.heartbeat();
+      final change = _binding?.heartbeat();
       if (change == null) return;
       _connection?.send(
         _codec.updatePlayback(
@@ -189,9 +266,12 @@ class SyncRoomController extends ChangeNotifier {
     });
   }
 
-  LocalPlaybackChange? _localChange({required bool userInitiated}) {
-    final snapshot = session.snapshots.value;
-    final video = currentVideo;
+  LocalPlaybackChange? _localChange(
+    SyncPlayerBinding binding, {
+    required bool userInitiated,
+  }) {
+    final snapshot = binding.session.snapshots.value;
+    final video = binding.currentVideo;
     if (video == null) return null;
     return LocalPlaybackChange(
       video: video,
@@ -258,7 +338,7 @@ class SyncRoomController extends ChangeNotifier {
 
   /// Leaves the current room, if any. Always safe to call.
   Future<void> leave() async {
-    final (connection, credentials) = _detach();
+    final (connection, credentials) = _drop();
     await _close(connection, credentials);
     if (!_disposed && _state.phase != SyncRoomPhase.idle) {
       _publish(_state.endedWith(null));
@@ -271,10 +351,12 @@ class SyncRoomController extends ChangeNotifier {
   /// Kept free of awaits on purpose: `dispose` cannot wait, and under a
   /// paused event loop an `async` body might never get to run. Everything
   /// that must happen no matter what happens here.
-  (SyncRoomConnection?, SyncCredentials?) _detach() {
+  (SyncRoomConnection?, SyncCredentials?) _drop() {
     ++_attempt;
     _connectTimer?.cancel();
     _connectTimer = null;
+    _emptyTimer?.cancel();
+    _emptyTimer = null;
     _stopHeartbeat();
     final connection = _connection;
     final credentials = _credentials;
@@ -286,7 +368,7 @@ class SyncRoomController extends ChangeNotifier {
     _incoming = null;
     _sequence = 0;
     _followedUrl = null;
-    _binding.sharedVideoChanged(null);
+    _binding?.sharedVideoChanged(null);
     return (connection, credentials);
   }
 
@@ -332,7 +414,7 @@ class SyncRoomController extends ChangeNotifier {
     }
     _connection = connection;
     // Every callback carries its attempt number, so a frame from a
-    // superseded connection or a page that went away is dropped on arrival.
+    // superseded connection is dropped on arrival.
     _incoming = connection.messages.listen(
       (message) {
         if (!_stale(attempt)) _onMessage(message);
@@ -347,7 +429,7 @@ class SyncRoomController extends ChangeNotifier {
   }
 
   /// True when [attempt] has been superseded or this controller is gone.
-  bool _stale(int attempt) => _disposed || attempt != _attempt || !isCurrent();
+  bool _stale(int attempt) => _disposed || attempt != _attempt;
 
   /// Validates a user-entered server address. Only `ws://` to loopback and
   /// any `wss://` are accepted, so a join token never travels in clear.
@@ -369,6 +451,7 @@ class SyncRoomController extends ChangeNotifier {
 
   Timer? _connectTimer;
   Timer? _heartbeat;
+  Timer? _emptyTimer;
   String? _followedUrl;
 
   void _stopHeartbeat() {
@@ -448,20 +531,32 @@ class SyncRoomController extends ChangeNotifier {
         playback: unchanged ? previous : playback,
       ),
     );
-    _binding.sharedVideoChanged(_state.shared);
-    _binding.onRemotePlayback(unchanged ? null : playback);
+    // The user may have moved to another page since the last frame.
+    _retarget();
+    _binding?.sharedVideoChanged(_state.shared);
+    _binding?.onRemotePlayback(unchanged ? null : playback);
     _followShared(update.shared);
   }
 
-  /// Opens a video another member shared when this page is not already on it.
+  /// Opens a video another member shared when no page is already on it. The
+  /// page used is the one the user is on, so the new page opens on top of it.
   void _followShared(SyncVideoRef? shared) {
-    if (shared == null || followsShared) return;
+    if (_disposed || shared == null || followsShared) return;
     final url = shared.url.toString();
     if (_followedUrl == url) return;
+    final page = _livePage;
+    if (page == null) return;
     _followedUrl = url;
     // Deferred so navigation never happens in the middle of a frame delivery.
     scheduleMicrotask(() {
-      if (!_disposed && isCurrent()) _openVideo(shared);
+      if (_disposed) return;
+      if (_pages.contains(page) && page.isLive()) {
+        page.openVideo(shared);
+      } else if (_followedUrl == url) {
+        // The user was on no page just then. Forget the attempt so the share
+        // is followed once a page is back.
+        _followedUrl = null;
+      }
     });
   }
 
@@ -469,9 +564,10 @@ class SyncRoomController extends ChangeNotifier {
   /// the dialog's button after an automatic follow was declined or missed.
   void openShared() {
     final shared = _state.shared;
-    if (_disposed || shared == null || !isCurrent()) return;
+    final page = _livePage ?? (_pages.isEmpty ? null : _pages.last);
+    if (_disposed || shared == null || page == null) return;
     _followedUrl = shared.url.toString();
-    _openVideo(shared);
+    page.openVideo(shared);
   }
 
   void _onMemberEvent() {
@@ -526,10 +622,24 @@ class SyncRoomController extends ChangeNotifier {
     if (_disposed) return;
     // Detach first, synchronously, so no timer or subscription outlives this
     // object even if the event loop never yields again.
-    final (connection, credentials) = _detach();
+    final (connection, credentials) = _drop();
     _disposed = true;
-    _binding.dispose();
+    _pages.clear();
+    _binding?.dispose();
+    _binding = null;
     unawaited(_close(connection, credentials));
     super.dispose();
   }
 }
+
+/// The app's one watch-together room. A playback page joins it with
+/// [SyncRoomController.attach] while the user is on it; the room is left when
+/// the last page is gone, so following a shared video to another page keeps
+/// the room rather than silently dropping out of it.
+final watchTogetherProvider = Provider<SyncRoomController>((ref) {
+  final controller = SyncRoomController(
+    environment: MemorySyncRoomEnvironment(),
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+}, dependencies: const []);

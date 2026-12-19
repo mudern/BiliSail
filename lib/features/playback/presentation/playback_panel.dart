@@ -120,7 +120,12 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   late final ValueNotifier<AppSettings> _settings;
   CastingController? _casting;
   bool _devicePickerOpen = false;
-  SyncRoomController? _syncRoom;
+
+  /// The app's watch-together room and this page's place in it. The room is
+  /// read once because `ref` cannot be used in `dispose`, when the page
+  /// leaves it.
+  SyncRoomController? _watchTogether;
+  SyncRoomPage? _watchTogetherPage;
   bool _syncDialogOpen = false;
   final _remote = ValueNotifier<CastingController?>(null);
   final _pageCommands = ValueNotifier<PlaybackPageCommands?>(null);
@@ -270,12 +275,23 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
           }
         });
       }
+      if (active && _watchTogetherPage == null) {
+        // After the frame: joining can rebuild a room dialog that is open on
+        // another page, which must not happen while this page is building.
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => _joinWatchTogether(),
+        );
+      }
       return;
     }
     _active = active;
     _surfaceReady = false;
     final activityRequest = Object();
     _activityRequest = activityRequest;
+    if (active) {
+      // Back on this page, so the room follows its player again.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _joinWatchTogether());
+    }
     if (!active) {
       _dismissMiniPlayer();
       _landscapeRotationPending = false;
@@ -484,7 +500,10 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _panelPicture.dispose();
     _casting?.removeListener(_syncCasting);
     _casting?.dispose();
-    _syncRoom?.dispose();
+    final watchTogetherPage = _watchTogetherPage;
+    if (watchTogetherPage != null) {
+      _watchTogether?.detach(watchTogetherPage);
+    }
     _session.setRemotePlayback(this, false);
     _remote.dispose();
     _shortcuts.dispose();
@@ -948,37 +967,40 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
   }
 
-  /// Opens the watch-together room dialog. The room lives as long as this
-  /// page, like casting does, and survives the page moving to another video:
-  /// following a shared video is the point of the feature, so the room must
-  /// not be torn down when the source changes.
+  /// Joins the app's watch-together room with this page. Called when the page
+  /// first shows and every time the user comes back to it, so that the room
+  /// follows the page the user is on: a shared video opens another page, and
+  /// the room has to move there rather than stay behind with a hidden player.
+  /// Live streams and downloads have nothing to share, so they never join and
+  /// never keep a room alive.
+  void _joinWatchTogether() {
+    if (!mounted || !_active) return;
+    if (_session.isLive || _session.contentTarget is OfflinePlaybackTarget) {
+      return;
+    }
+    // The room is one provider for the whole app, so every read hands back
+    // the same controller.
+    final controller = ref.read(watchTogetherProvider);
+    _watchTogether = controller;
+    controller.attach(
+      _watchTogetherPage ??= SyncRoomPage(
+        session: _session,
+        isLive: () => mounted && _active,
+        openVideo: _openSharedVideo,
+      ),
+    );
+  }
+
+  /// Opens the watch-together room dialog from this page.
   Future<void> _openSyncRoom(BuildContext origin) async {
     if (!mounted || !_active || _syncDialogOpen || _remote.value != null) {
       return;
     }
     if (!canWatchTogether(_session)) return;
     _shortcuts.cancel();
-    // A room is bound to the page and the account, not to one source. Once
-    // either changes, a late frame must not touch the page, and a fresh room
-    // is started next time.
-    final epoch = _session.sessionEpoch();
-    if (_syncRoom case final stale? when !stale.isValid) {
-      stale.dispose();
-      _syncRoom = null;
-    }
-    var controller = _syncRoom;
-    if (controller == null) {
-      controller = SyncRoomController(
-        environment: MemorySyncRoomEnvironment(),
-        session: _session,
-        isCurrent: () =>
-            mounted &&
-            _session.ownsPlayback(this) &&
-            _session.sessionEpoch() == epoch,
-        openVideo: _openSharedVideo,
-      );
-      _syncRoom = controller;
-    }
+    _joinWatchTogether();
+    final controller = _watchTogether;
+    if (controller == null) return;
     _syncDialogOpen = true;
     try {
       await showSyncRoomDialog(origin, controller);

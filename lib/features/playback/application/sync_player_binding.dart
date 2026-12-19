@@ -72,6 +72,15 @@ final class SyncPlayerBinding {
   /// Remote playback we have not applied yet because the player was busy.
   SyncPlayback? _pending;
 
+  /// The last playback another member sent for the shared video, and the
+  /// moment it arrived. Kept because a freshly attached page is usually still
+  /// loading that video and can only fall in line once it is ready.
+  (SyncPlayback, Duration)? _offered;
+
+  /// The local video the player was last in step with the room on. Cleared
+  /// whenever it is not on the shared video, so its return is noticed.
+  SyncVideoRef? _alignedVideo;
+
   /// The remote update we last applied, by sender and sequence.
   (String, int, int)? _lastApplied;
   Duration _lastAppliedAt = Duration.zero;
@@ -108,24 +117,36 @@ final class SyncPlayerBinding {
     if (shared == _shared) return;
     _shared = shared;
     _pending = null;
+    _offered = null;
     _lastApplied = null;
     _seekUnderway = false;
     if (followsShared) _remember();
+    // Already on the shared video: the room's state is offered right after
+    // this, so the next snapshot needs no catch-up.
+    _alignedVideo = followsShared ? currentVideo : null;
   }
 
   /// Offers a remote playback. Applied now if possible, else when ready.
   void onRemotePlayback(SyncPlayback? playback) {
     if (_disposed || playback == null) return;
-    if (!followsShared) return;
     final self = selfId();
     if (self != null && playback.actorId == self) return;
+    final video = SyncVideoRef.parse(playback.url.toString());
+    if (video == null) return;
+    _offered = (playback, _now());
+    _accept(playback, video);
+  }
+
+  /// Takes [playback] as where the room is, unless it is a repeat or is about
+  /// another video than the one playing.
+  void _accept(SyncPlayback playback, SyncVideoRef video) {
+    if (!followsShared || !video.matches(currentVideo!)) return;
     final key = (playback.actorId, playback.sequence, playback.serverTime);
     if (_lastApplied == key) return;
-    final video = SyncVideoRef.parse(playback.url.toString());
-    if (video == null || !video.matches(currentVideo!)) return;
     _pending = playback;
     _lastApplied = key;
-    _lastAppliedAt = _now();
+    // Counted from when the room sent it, not from when we got around to it.
+    _lastAppliedAt = _offered?.$2 ?? _now();
     _applyPending();
   }
 
@@ -199,9 +220,22 @@ final class SyncPlayerBinding {
     if (_disposed) return;
     final snapshot = session.snapshots.value;
     if (_applyingRemote) return;
-    if (!followsShared) {
+    final local = currentVideo;
+    if (!followsShared || local == null) {
+      _alignedVideo = null;
       _remember();
       return;
+    }
+    if (_alignedVideo != local) {
+      _alignedVideo = local;
+      _remember();
+      // Just came onto the shared video, most often by finishing loading it:
+      // catch up before our own start from zero reads as a seek.
+      final offered = _offered;
+      if (_pending == null && offered != null) {
+        final shared = SyncVideoRef.parse(offered.$1.url.toString());
+        if (shared != null) _accept(offered.$1, shared);
+      }
     }
     if (_pending != null) {
       _applyPending();
