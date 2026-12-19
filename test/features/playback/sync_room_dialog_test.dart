@@ -1,4 +1,5 @@
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
+import 'package:bilisail/features/playback/data/io_sync_room_transport.dart';
 import 'package:bilisail/features/playback/domain/sync_room.dart';
 import 'package:bilisail/features/playback/presentation/sync_room_dialog.dart';
 import 'package:flutter/services.dart';
@@ -154,6 +155,22 @@ void main() {
     await tester.tap(find.text('创建房间'));
     await tester.pumpAndSettle();
     expect(find.text('请输入有效的 ws:// 或 wss:// 服务器地址'), findsOneWidget);
+    expect(transport.connects, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('refuses a plaintext address that is not on this device', (
+    tester,
+  ) async {
+    await mount(tester, television: false);
+    transport.allowRule = const IoSyncRoomTransport().allows;
+    await tester.enterText(
+      find.byType(TextFormField).first,
+      'ws://192.168.1.9:8787',
+    );
+    await tester.tap(find.text('创建房间'));
+    await tester.pumpAndSettle();
+    expect(find.text('ws:// 只能连接本机地址，其他服务器请用 wss://'), findsOneWidget);
     expect(transport.connects, isEmpty);
     await close(tester);
   });

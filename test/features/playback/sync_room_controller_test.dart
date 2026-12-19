@@ -1,6 +1,7 @@
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
+import 'package:bilisail/features/playback/data/io_sync_room_transport.dart';
 import 'package:bilisail/features/playback/domain/content_playback.dart';
 import 'package:bilisail/features/playback/domain/sync_room.dart';
 import 'package:bilisail/features/playback/domain/sync_room_transport.dart';
@@ -188,6 +189,29 @@ void main() {
         );
       }
       expect(transport.connects, isEmpty);
+    });
+
+    test('refuses a plaintext address that is not on this device, without '
+        'connecting', () async {
+      transport.allowRule = const IoSyncRoomTransport().allows;
+      for (final plain in ['ws://192.168.1.9:8787', 'ws://sync.example.com']) {
+        await controller.createRoom(plain);
+        expect(
+          controller.state.error,
+          SyncRoomError.insecureServer,
+          reason: plain,
+        );
+        await controller.joinRoom(plain, 'ABC123:${_token}jk');
+        expect(
+          controller.state.error,
+          SyncRoomError.insecureServer,
+          reason: plain,
+        );
+      }
+      expect(transport.connects, isEmpty);
+      // This device's own address is the one place plaintext is fine.
+      await controller.createRoom('ws://127.0.0.1:8787');
+      expect(transport.connects, [Uri.parse('ws://127.0.0.1:8787')]);
     });
 
     test('remembers the last server', () async {

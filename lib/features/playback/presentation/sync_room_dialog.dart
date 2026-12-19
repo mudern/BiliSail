@@ -186,7 +186,7 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
           decoration: const InputDecoration(
             labelText: '服务器地址',
             hintText: 'wss://example.com',
-            helperText: '仅调试可用 ws:// 连接本机地址',
+            helperText: 'ws:// 仅限本机地址，其余请用 wss://',
             helperMaxLines: 2,
           ),
         ),
@@ -335,6 +335,7 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
 
   static String _errorText(SyncRoomError error) => switch (error) {
     SyncRoomError.invalidServer => '请输入有效的 ws:// 或 wss:// 服务器地址',
+    SyncRoomError.insecureServer => 'ws:// 只能连接本机地址，其他服务器请用 wss://',
     SyncRoomError.invalidInvite => '邀请码无效，格式为「房间码:加入令牌」',
     SyncRoomError.originNotAllowed => '服务器未允许 BiliSail 接入，需在服务端放行本应用',
     SyncRoomError.roomNotFound => '房间不存在或已失效',

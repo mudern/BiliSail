@@ -169,8 +169,12 @@ class FakeSyncTransport implements SyncRoomTransport {
   FakeSyncConnection? next;
   Object? failure;
 
+  /// Decides which addresses may be used. Null allows everything, so a test
+  /// that cares sets the real rule.
+  bool Function(Uri server)? allowRule;
+
   @override
-  bool allows(Uri server) => true;
+  bool allows(Uri server) => allowRule?.call(server) ?? true;
 
   @override
   Future<SyncRoomConnection> connect(Uri server, Duration timeout) async {

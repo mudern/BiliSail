@@ -17,6 +17,10 @@ enum SyncRoomError {
   /// Server URL was blank, malformed, or not `ws://` / `wss://`.
   invalidServer,
 
+  /// Plain `ws://` to somewhere other than this device. Only `wss://` is
+  /// accepted there, so a join token never travels in clear.
+  insecureServer,
+
   /// Invite was not `ROOMCODE:JOINTOKEN`.
   invalidInvite,
 

@@ -313,9 +313,9 @@ class SyncRoomController extends ChangeNotifier {
 
   /// Starts a new room on [rawServer]. Resolves once joined or failed.
   Future<void> createRoom(String rawServer) async {
-    final server = _parseServer(rawServer);
+    final (server, refusal) = _acceptServer(rawServer);
     if (server == null) {
-      _publish(_state.endedWith(SyncRoomError.invalidServer));
+      _publish(_state.endedWith(refusal));
       return;
     }
     await _begin(server, null);
@@ -323,9 +323,9 @@ class SyncRoomController extends ChangeNotifier {
 
   /// Joins the room named by [rawInvite] on [rawServer].
   Future<void> joinRoom(String rawServer, String rawInvite) async {
-    final server = _parseServer(rawServer);
+    final (server, refusal) = _acceptServer(rawServer);
     if (server == null) {
-      _publish(_state.endedWith(SyncRoomError.invalidServer));
+      _publish(_state.endedWith(refusal));
       return;
     }
     final invite = SyncRoomCodec.parseInvite(rawInvite);
@@ -431,8 +431,25 @@ class SyncRoomController extends ChangeNotifier {
   /// True when [attempt] has been superseded or this controller is gone.
   bool _stale(int attempt) => _disposed || attempt != _attempt;
 
-  /// Validates a user-entered server address. Only `ws://` to loopback and
-  /// any `wss://` are accepted, so a join token never travels in clear.
+  /// Checks a user-entered server address before anything is sent to it.
+  /// Returns the address, or the reason it was refused.
+  (Uri?, SyncRoomError?) _acceptServer(String raw) {
+    final server = _parseServer(raw);
+    if (server == null) return (null, SyncRoomError.invalidServer);
+    if (!environment.transport.allows(server)) {
+      return (
+        null,
+        server.scheme == 'ws'
+            ? SyncRoomError.insecureServer
+            : SyncRoomError.invalidServer,
+      );
+    }
+    return (server, null);
+  }
+
+  /// Validates a user-entered server address. Only `ws://` and `wss://`
+  /// without credentials or a fragment are accepted; which of the two is
+  /// allowed for which host is the transport's say, see [SyncRoomTransport.allows].
   static Uri? _parseServer(String raw) {
     final text = raw.trim();
     if (text.isEmpty || text.length > 2048) return null;
