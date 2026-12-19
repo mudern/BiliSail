@@ -1,0 +1,76 @@
+name: Android development APK
+
+# Builds the repository's own development packages with
+# tool/build-android-development.ps1: the "BiliSail 测试版" identity signed by
+# a throwaway debug key. Phones, tablets and television share a package per
+# architecture. These are for testing and are never release packages.
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: 'JSON array: android-arm64, android-armv7, android-x64 (x64 is for emulators only)'
+        type: string
+        default: '["android-arm64", "android-x64"]'
+      mode:
+        description: 'Build mode'
+        type: choice
+        options: [Release, Profile, Debug]
+        default: Release
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-development-${{ github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Development APK ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.targets) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Java for Android
+        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore Gradle dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/caches
+          key: bilisail-gradle-v1-linux-x64-${{ hashFiles('android/**/*.gradle.kts', 'android/gradle.properties', 'android/gradle/wrapper/gradle-wrapper.properties', '**/pubspec.lock', '.flutter-version') }}
+      - name: Restore Gradle wrapper
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/wrapper
+          key: bilisail-gradle-wrapper-v1-linux-x64-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: ./.github/actions/restore-flutter
+      - name: Set up the Android mux compiler
+        shell: bash
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'ndk;28.2.13676358'
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          # Disposable CI runners do not need cross-build VFS watching.
+          echo "GRADLE_OPTS=${GRADLE_OPTS:-} -Dorg.gradle.vfs.watch=false" >> "$GITHUB_ENV"
+      - name: Build development package
+        timeout-minutes: 85
+        shell: pwsh
+        env:
+          BILISAIL_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./tool/build-android-development.ps1 -Target ${{ matrix.target }} -Mode ${{ inputs.mode }}
+      - name: Upload development package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: BiliSail-development-${{ matrix.target }}
+          path: build/development/${{ matrix.target }}/*
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
