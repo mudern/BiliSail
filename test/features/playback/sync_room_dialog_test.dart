@@ -10,14 +10,28 @@ import '../../support/television_test_host.dart';
 
 const _server = 'wss://sync.example.com';
 
-/// The server's answer to a create or join, then the first room state.
+/// A valid invite: room code, a colon, then the join token.
+const _invite = 'ABC123:tokentokentokentokentokentok';
+
+/// The first room state once a member is in.
+const _state =
+    '{"type":"room:state","payload":{"roomCode":"ABC123",'
+    '"members":[{"id":"me","name":"BiliSail"},{"id":"peer","name":"Browser"}],'
+    '"sharedVideo":null,"playback":null}}';
+
+/// The server's answer to a create, then the first room state.
 const _joined = [
   '{"type":"room:created","payload":{"roomCode":"ABC123",'
       '"memberId":"me","memberToken":"tokentokentokentokentokentok",'
       '"joinToken":"joinjoinjoinjoinjoinjoinjo"}}',
-  '{"type":"room:state","payload":{"roomCode":"ABC123",'
-      '"members":[{"id":"me","name":"BiliSail"},{"id":"peer","name":"Browser"}],'
-      '"sharedVideo":null,"playback":null}}',
+  _state,
+];
+
+/// The server's answer to a join, then the first room state.
+const _joinedByInvite = [
+  '{"type":"room:joined","payload":{"roomCode":"ABC123",'
+      '"memberId":"me","memberToken":"tokentokentokentokentokentok"}}',
+  _state,
 ];
 
 /// A description of the control that holds focus.
@@ -171,6 +185,115 @@ void main() {
     await tester.pumpAndSettle();
     expect(connection.sent.last, 'video:share');
     await close(tester);
+  });
+
+  // The join button follows what has been typed, so the form has to be built
+  // again on every edit. Without that it stayed disabled for good, which left
+  // joining another member's room impossible.
+  group('joining by invite', () {
+    OutlinedButton joinButton(WidgetTester tester) => tester
+        .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, '加入房间'));
+
+    testWidgets('typing an invite unlocks join, which joins that room', (
+      tester,
+    ) async {
+      await mount(tester, television: false);
+      expect(joinButton(tester).onPressed, isNull);
+      await tester.enterText(find.byType(TextFormField).first, _server);
+      await tester.enterText(find.byType(TextFormField).last, _invite);
+      await tester.pump();
+      expect(joinButton(tester).onPressed, isNotNull);
+      await tester.tap(find.text('加入房间'));
+      await tester.pump();
+      expect(transport.connects.single.toString(), _server);
+      expect(connection.sent.first, 'room:join');
+      expect(connection.payloads.first['roomCode'], 'ABC123');
+      expect(
+        connection.payloads.first['joinToken'],
+        'tokentokentokentokentokentok',
+      );
+      for (final frame in _joinedByInvite) {
+        connection.receive(frame);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('房间 ABC123 · 2 人在线'), findsOneWidget);
+      expect(find.text('Browser'), findsOneWidget);
+      await close(tester);
+    });
+
+    testWidgets('clearing the invite locks join again', (tester) async {
+      await mount(tester, television: false);
+      await tester.enterText(find.byType(TextFormField).last, _invite);
+      await tester.pump();
+      expect(joinButton(tester).onPressed, isNotNull);
+      await tester.enterText(find.byType(TextFormField).last, '  ');
+      await tester.pump();
+      expect(joinButton(tester).onPressed, isNull);
+      await close(tester);
+    });
+
+    testWidgets(
+      'the keyboard submit on the invite field joins, never creates',
+      (tester) async {
+        await mount(tester, television: false);
+        await tester.enterText(find.byType(TextFormField).first, _server);
+        await tester.enterText(find.byType(TextFormField).last, _invite);
+        await tester.pump();
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+        expect(connection.sent.first, 'room:join');
+        expect(connection.sent, isNot(contains('room:create')));
+        await close(tester);
+      },
+    );
+
+    testWidgets('on television an invite typed in the editor unlocks join', (
+      tester,
+    ) async {
+      // With a system input method the editor takes typed text; without one
+      // it offers its own on-screen keyboard.
+      const ime = MethodChannel('dev.bilisail.bilisail/text_input');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(ime, (call) async => true);
+      addTearDown(() => messenger.setMockMethodCallHandler(ime, null));
+      await mount(tester, television: true);
+      // Each entry opens the editor on confirm and takes the saved text back.
+      Future<void> typeIntoEntry(String text) async {
+        await pressRemote(tester);
+        expect(find.byType(TextField), findsOneWidget);
+        tester.testTextInput.enterText(text);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('保存'));
+        await tester.pumpAndSettle();
+      }
+
+      // From the close button: the address entry, then the invite entry. Both
+      // carry the same focus label, so what they accept below tells them apart.
+      final down = LogicalKeyboardKey.arrowDown;
+      await pressRemote(tester, down);
+      await typeIntoEntry(_server);
+      expect(joinButton(tester).onPressed, isNull);
+      await pressRemote(tester, down);
+      await typeIntoEntry(_invite);
+      expect(joinButton(tester).onPressed, isNotNull);
+      // Walk on with the remote to the join button and press it.
+      var reached = false;
+      for (var step = 0; step < 8 && !reached; step++) {
+        await pressRemote(tester, down);
+        reached = _focusedLabel() == '加入房间';
+      }
+      expect(reached, isTrue);
+      await pressRemote(tester);
+      await tester.pump();
+      expect(transport.connects.single.toString(), _server);
+      expect(connection.sent.first, 'room:join');
+      expect(
+        connection.payloads.first['joinToken'],
+        'tokentokentokentokentokentok',
+      );
+      await close(tester);
+    });
   });
 
   testWidgets('on television the close button takes focus and Back closes', (

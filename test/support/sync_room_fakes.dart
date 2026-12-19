@@ -131,13 +131,19 @@ class FakeSyncSession extends ChangeNotifier implements PlaybackSession {
 class FakeSyncConnection implements SyncRoomConnection {
   final _messages = StreamController<SyncRoomMessage>.broadcast();
   final sent = <String>[];
+
+  /// Payload of every sent frame, in step with [sent].
+  final payloads = <Map<String, Object?>>[];
   int closeCount = 0;
 
   @override
   Stream<SyncRoomMessage> get messages => _messages.stream;
 
   @override
-  void send(SyncRoomMessage message) => sent.add(message.type);
+  void send(SyncRoomMessage message) {
+    sent.add(message.type);
+    payloads.add(message.payload);
+  }
 
   @override
   Future<void> close() async {

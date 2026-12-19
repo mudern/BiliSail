@@ -46,6 +46,11 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
     final last = widget.controller.environment.lastServer;
     if (last != null) _server.text = last.toString();
     widget.controller.addListener(_changed);
+    // Whether joining makes sense depends on what has been typed, so the
+    // form has to be built again on every edit, not only when the room
+    // changes.
+    _server.addListener(_changed);
+    _invite.addListener(_changed);
   }
 
   void _changed() {
@@ -55,6 +60,8 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
   @override
   void dispose() {
     widget.controller.removeListener(_changed);
+    _server.removeListener(_changed);
+    _invite.removeListener(_changed);
     _server.dispose();
     _invite.dispose();
     _closeFocus.dispose();
@@ -197,7 +204,10 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
             labelText: '房间邀请码',
             hintText: '房间码:加入令牌（创建房间可留空）',
           ),
-          onFieldSubmitted: (_) => _submit(state, join: invite.isNotEmpty),
+          // Read the field when the key is pressed: a value captured while
+          // building would still be empty and create a room instead.
+          onFieldSubmitted: (_) =>
+              _submit(state, join: _invite.text.trim().isNotEmpty),
         ),
         const SizedBox(height: 12),
         if (state.error case final error?) ...[
