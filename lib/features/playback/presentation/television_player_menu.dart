@@ -373,6 +373,10 @@ extension _TelevisionPlayerMenu on _TelevisionPlayerState {
         ('进入小窗', mini.onEnter),
       if (castRequestFor(session) != null)
         ('投屏', () => unawaited(view.onCast(context))),
+      // The room drives the local player, so it is offered only for on-demand
+      // video this page itself is playing, and not while casting.
+      if (canWatchTogether(session))
+        ('一起看', () => unawaited(owner._openWatchTogether(context))),
       ('播放配置', () => unawaited(owner._openSettings(0))),
       if (!session.isLive && session.contentTarget is! OfflinePlaybackTarget)
         ('空降助手', () => unawaited(owner._openSettings(3))),

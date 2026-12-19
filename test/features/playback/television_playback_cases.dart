@@ -368,4 +368,48 @@ void _televisionPlaybackCases() {
       expect(engine.currentSnapshot.desiredPlaying, isFalse);
     },
   );
+
+  testWidgets('the more menu offers watch together and opens its room dialog', (
+    tester,
+  ) async {
+    await mount(tester);
+    await more(tester);
+    final entry = find.text('一起看');
+    expect(entry, findsOneWidget);
+    // Walk down with the remote, as a viewer does, until the entry is focused.
+    var reached = false;
+    for (var step = 0; step < 16 && !reached; step++) {
+      reached = Focus.of(tester.element(entry)).hasFocus;
+      if (!reached) await key(tester, down);
+    }
+    expect(reached, isTrue);
+    await key(tester, enter);
+    expect(find.text('更多播放选项'), findsNothing);
+    expect(find.text('创建房间'), findsOneWidget);
+    // Like the other menus, Back closes the dialog onto the button that
+    // opened it, and one more Back hands the remote back to the picture.
+    await back(tester);
+    expect(find.text('创建房间'), findsNothing);
+    // Like the other menus, Back closes the dialog onto the top bar button
+    // that opened it. The bottom bar has a button by the same name.
+    expect(Focus.of(tester.element(find.text('更多').first)).hasFocus, isTrue);
+    await back(tester);
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'TV picture');
+    await key(tester, select);
+    expect(engine.currentSnapshot.desiredPlaying, isFalse);
+    expect(engine.opens, 1);
+    expect(engine.maxSurfaces, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('watch together is not offered for a live stream', (
+    tester,
+  ) async {
+    await mount(tester, target: const LivePlaybackTarget('12'));
+    await more(tester);
+    expect(find.text('一起看'), findsNothing);
+    // The rest of the menu is unchanged.
+    expect(find.text('播放配置'), findsOneWidget);
+    await back(tester);
+  });
 }

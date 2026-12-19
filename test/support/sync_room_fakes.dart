@@ -5,6 +5,7 @@ import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/playback_session.dart';
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
 import 'package:bilisail/features/playback/data/sync_room_codec.dart';
+import 'package:bilisail/features/playback/domain/content_playback.dart';
 import 'package:bilisail/features/playback/domain/sync_room_transport.dart';
 import 'package:flutter/foundation.dart';
 
@@ -45,6 +46,10 @@ class FakeSyncSession extends ChangeNotifier implements PlaybackSession {
   VideoDetail? video = syncTestDetail();
   VideoPart? _part = syncTestDetail().parts.first;
 
+  /// What the page is playing and whether it is only casting elsewhere.
+  ContentPlaybackTarget? target;
+  bool casting = false;
+
   @override
   final snapshots = ValueNotifier<PlaybackSnapshot>(
     const PlaybackSnapshot(phase: PlaybackPhase.idle, generation: 1),
@@ -61,11 +66,13 @@ class FakeSyncSession extends ChangeNotifier implements PlaybackSession {
   @override
   String? get contentTitle => null;
   @override
-  bool get isLive => false;
+  ContentPlaybackTarget? get contentTarget => target;
+  @override
+  bool get isLive => target is LivePlaybackTarget;
   @override
   bool get isResolving => false;
   @override
-  bool get isCastingRemotely => false;
+  bool get isCastingRemotely => casting;
 
   /// Puts the player in a given state, as the engine would report it.
   void report({

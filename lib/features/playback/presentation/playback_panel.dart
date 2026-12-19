@@ -61,6 +61,10 @@ import 'casting_dialog.dart';
 import 'casting_player_view.dart';
 import '../domain/casting.dart';
 import '../application/casting_controller.dart';
+import 'sync_room_dialog.dart';
+import '../domain/sync_video_ref.dart';
+import '../application/sync_room_controller.dart';
+import '../../../shared/ui/workspace_link.dart';
 import 'player_swipe_controls.dart';
 import 'player_seek_controls.dart';
 import 'player_picture_controls.dart';
@@ -116,6 +120,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   late final ValueNotifier<AppSettings> _settings;
   CastingController? _casting;
   bool _devicePickerOpen = false;
+  SyncRoomController? _syncRoom;
+  bool _syncDialogOpen = false;
   final _remote = ValueNotifier<CastingController?>(null);
   final _pageCommands = ValueNotifier<PlaybackPageCommands?>(null);
   final _navigation = ValueNotifier<PlaybackNavigation?>(null);
@@ -478,6 +484,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     _panelPicture.dispose();
     _casting?.removeListener(_syncCasting);
     _casting?.dispose();
+    _syncRoom?.dispose();
     _session.setRemotePlayback(this, false);
     _remote.dispose();
     _shortcuts.dispose();
@@ -941,6 +948,62 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
   }
 
+  /// Opens the watch-together room dialog. The room lives as long as this
+  /// page, like casting does, and survives the page moving to another video:
+  /// following a shared video is the point of the feature, so the room must
+  /// not be torn down when the source changes.
+  Future<void> _openSyncRoom(BuildContext origin) async {
+    if (!mounted || !_active || _syncDialogOpen || _remote.value != null) {
+      return;
+    }
+    if (!canWatchTogether(_session)) return;
+    _shortcuts.cancel();
+    // A room is bound to the page and the account, not to one source. Once
+    // either changes, a late frame must not touch the page, and a fresh room
+    // is started next time.
+    final epoch = _session.sessionEpoch();
+    if (_syncRoom case final stale? when !stale.isValid) {
+      stale.dispose();
+      _syncRoom = null;
+    }
+    var controller = _syncRoom;
+    if (controller == null) {
+      controller = SyncRoomController(
+        environment: MemorySyncRoomEnvironment(),
+        session: _session,
+        isCurrent: () =>
+            mounted &&
+            _session.ownsPlayback(this) &&
+            _session.sessionEpoch() == epoch,
+        openVideo: _openSharedVideo,
+      );
+      _syncRoom = controller;
+    }
+    _syncDialogOpen = true;
+    try {
+      await showSyncRoomDialog(origin, controller);
+    } finally {
+      _syncDialogOpen = false;
+    }
+  }
+
+  /// Follows a video another member shared, the same way the page opens any
+  /// other video: through workspace navigation, so history and queues apply.
+  void _openSharedVideo(SyncVideoRef video) {
+    if (!mounted || !_active) return;
+    // The video route takes `cid` for an exact part and `p` otherwise.
+    final cid = video.cid;
+    final String query;
+    if (cid != null) {
+      query = '?cid=$cid';
+    } else if (video.page > 1) {
+      query = '?p=${video.page}';
+    } else {
+      query = '';
+    }
+    context.openWorkspaceLink('/video/${video.bvid}$query');
+  }
+
   void _syncCasting() {
     final controller = _casting;
     final active =
@@ -1194,6 +1257,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
                       fullScreen: true,
                       child: _PlayerView(
                         onCast: _openCasting,
+                        onWatchTogether: _openSyncRoom,
                         session: _session,
                         settings: _settings,
                         controlsVisible: _controlsVisible,
@@ -1522,6 +1586,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
               fullScreen: false,
               child: _PlayerView(
                 onCast: _openCasting,
+                onWatchTogether: _openSyncRoom,
                 session: _session,
                 settings: _settings,
                 controlsVisible: _controlsVisible,
@@ -1584,6 +1649,7 @@ class _PlayerView extends ConsumerStatefulWidget {
   const _PlayerView({
     required this.session,
     required this.onCast,
+    required this.onWatchTogether,
     required this.settings,
     required this.controlsVisible,
     required this.mobile,
@@ -1603,6 +1669,10 @@ class _PlayerView extends ConsumerStatefulWidget {
   });
   final PlaybackSession session;
   final Future<void> Function(BuildContext) onCast;
+
+  /// Opens the watch-together room; bound to the same page as [onCast]. The
+  /// page decides whether the content can be shared.
+  final Future<void> Function(BuildContext) onWatchTogether;
   final ValueListenable<AppSettings> settings;
   final bool mobile;
   final ValueNotifier<bool> controlsVisible, locked;
@@ -2184,6 +2254,20 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
     }
   }
 
+  /// Opens the watch-together room. The controls stay up under it like they
+  /// do under the settings dialog, so that closing the room lands focus back
+  /// on the control that opened it instead of on a hidden player.
+  Future<void> _openWatchTogether(BuildContext origin) async {
+    widget.shortcuts.cancel();
+    _onControlsMenuChanged(true);
+    try {
+      await widget.onWatchTogether(origin);
+    } finally {
+      widget.shortcuts.cancel();
+      _onControlsMenuChanged(false);
+    }
+  }
+
   void _dismissComposerDialog() {
     final route = _composerDialogRoute;
     _composerDialogRoute = null;
@@ -2250,6 +2334,9 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
         showInfo: showInfo,
         playerBounds: bounds,
         onSettings: _openSettings,
+        onWatchTogether: canWatchTogether(widget.session)
+            ? () => unawaited(_openWatchTogether(context))
+            : null,
       ),
     );
   }
@@ -2758,6 +2845,11 @@ class _PlayerViewState extends ConsumerState<_PlayerView>
                                     );
                                   },
                             onCast: () => unawaited(widget.onCast(context)),
+                            // A small window has no room for it in the top
+                            // bar; the more dialog offers it there instead.
+                            onWatchTogether: canWatchTogether(session)
+                                ? () => unawaited(_openWatchTogether(context))
+                                : null,
                             navigation: widget.navigation,
                             workspaceNavigationOverride:
                                 workspaceNavigationOverride,
@@ -4982,6 +5074,7 @@ class _PlayerTopBar extends StatelessWidget {
     this.mobileBuilder,
     required this.navigation,
     required this.onCast,
+    this.onWatchTogether,
     required this.workspaceNavigationOverride,
     required this.onRestoreFeaturedBottomNavigation,
     required this.onOpenDetails,
@@ -5004,6 +5097,9 @@ class _PlayerTopBar extends StatelessWidget {
   final bool showSleepTimer;
   final ValueChanged<bool> onMenuChanged;
   final VoidCallback onMore, onCast;
+
+  /// Null when the content cannot be shared.
+  final VoidCallback? onWatchTogether;
   final bool fullScreen;
   final VoidCallback onExitFullScreen;
   final ValueChanged<VoidCallback> onNavigate;
@@ -5096,6 +5192,11 @@ class _PlayerTopBar extends StatelessWidget {
           ),
         if (castRequestFor(session) != null)
           _action('投屏', Icons.cast_rounded, onCast),
+        // Like the danmaku and subtitle tools, it leaves the top bar in a
+        // small window and is offered in the more dialog instead.
+        if (!smallWindow)
+          if (onWatchTogether case final watch?)
+            _action('一起看', Icons.groups_rounded, watch),
         if (session.canListen)
           _action(
             '听视频',

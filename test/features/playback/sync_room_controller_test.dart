@@ -1,5 +1,6 @@
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
+import 'package:bilisail/features/playback/domain/content_playback.dart';
 import 'package:bilisail/features/playback/domain/sync_room.dart';
 import 'package:bilisail/features/playback/domain/sync_room_transport.dart';
 import 'package:bilisail/features/playback/domain/sync_video_ref.dart';
@@ -331,6 +332,51 @@ void main() {
       await _settle();
       expect(controller.state.phase, SyncRoomPhase.idle);
       expect(controller.state.error, SyncRoomError.disconnected);
+    });
+  });
+
+  group('SyncRoomController validity', () {
+    test('stays valid when the page moves on to another video', () async {
+      // Following a shared video is the point of the feature, so a source
+      // change must not make the page discard the room.
+      await joined();
+      expect(controller.isValid, isTrue);
+      session.video = null;
+      session.part = null;
+      session.notifyListeners();
+      expect(controller.isValid, isTrue);
+      expect(controller.state.phase, SyncRoomPhase.joined);
+    });
+
+    test('becomes invalid once the page is gone', () async {
+      await joined();
+      pageCurrent = false;
+      expect(controller.isValid, isFalse);
+      pageCurrent = true;
+    });
+
+    test('becomes invalid once disposed', () async {
+      await joined();
+      controller.dispose();
+      expect(controller.isValid, isFalse);
+    });
+  });
+
+  group('canWatchTogether', () {
+    test('is offered for a video and for an episode', () {
+      expect(canWatchTogether(session), isTrue);
+      session.target = const PgcPlaybackTarget('12', cid: '123');
+      expect(canWatchTogether(session), isTrue);
+    });
+
+    test('is withheld for a live stream, a download and a remote cast', () {
+      session.target = const LivePlaybackTarget('12');
+      expect(canWatchTogether(session), isFalse);
+      session.target = const OfflinePlaybackTarget('local-task');
+      expect(canWatchTogether(session), isFalse);
+      session.target = null;
+      session.casting = true;
+      expect(canWatchTogether(session), isFalse);
     });
   });
 

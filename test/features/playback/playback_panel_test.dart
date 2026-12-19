@@ -13324,6 +13324,225 @@ void main() {
       });
     }
   }
+
+  // Watch together. A room carries an on-demand video, so a live stream and
+  // a download offer no entry anywhere.
+  const cases = <(String, ContentPlaybackTarget?, bool)>[
+    ('video', null, true),
+    ('pgc', PgcPlaybackTarget('12', cid: '123'), true),
+    ('live', LivePlaybackTarget('12'), false),
+    ('offline', OfflinePlaybackTarget('local-task'), false),
+  ];
+  Finder topBar() => find.byKey(const ValueKey('player-control-title-layer'));
+  Finder roomForm() => find.text('创建房间');
+
+  /// Hosts the panel [width] wide on a screen of [size].
+  Future<_FakeEngine> mountPanel(
+    WidgetTester tester, {
+    required double width,
+    required _FakeWindowService window,
+    ContentPlaybackTarget? target,
+    Size size = const Size(1400, 1000),
+  }) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final engine = _FakeEngine();
+    final session = _session(engine);
+    addTearDown(session.close);
+    await tester.pumpWidget(
+      _app(
+        session,
+        window,
+        const AppSettings.defaults(),
+        width: width,
+        target: target,
+        onBack: () {},
+        onHome: () {},
+        showNavigationInPlayer: true,
+      ),
+    );
+    await _pumpFrames(tester);
+    await _showControls(tester);
+    return engine;
+  }
+
+  Future<void> unmount(WidgetTester tester, _FakeEngine engine) async {
+    expect(tester.takeException(), isNull);
+    expect(engine.opens, 1);
+    expect(engine.maxSurfaces, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pumpFrames(tester);
+  }
+
+  /// Presses the entry, checks the room form opens, and goes back.
+  Future<void> opensRoomForm(WidgetTester tester, Finder entry) async {
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(roomForm(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(roomForm(), findsNothing);
+  }
+
+  /// Opens the more dialog of a small player and checks it lists the entry
+  /// only when the content can be shared.
+  Future<void> expectInMoreDialog(
+    WidgetTester tester, {
+    required bool offered,
+  }) async {
+    await tester.tap(findMaterialTooltip('更多播放选项').hitTestable());
+    await tester.pumpAndSettle();
+    final drawer = find.byKey(const ValueKey('player-more-dialog'));
+    expect(drawer, findsOneWidget);
+    final entry = find.descendant(of: drawer, matching: find.text('一起看'));
+    expect(entry, offered ? findsOneWidget : findsNothing);
+    if (offered) {
+      // The more dialog makes way for the room dialog.
+      await opensRoomForm(tester, entry);
+      expect(drawer, findsNothing);
+    } else {
+      await tester.tap(findMaterialTooltip('关闭更多播放选项'));
+      await tester.pumpAndSettle();
+      expect(drawer, findsNothing);
+    }
+  }
+
+  for (final (content, target, offered) in cases) {
+    testWidgets('wide window offers watch together in the top bar: $content', (
+      tester,
+    ) async {
+      final engine = await mountPanel(
+        tester,
+        width: 780,
+        window: _FakeWindowService(),
+        target: target,
+      );
+      final entry = findMaterialTooltip('一起看').hitTestable();
+      expect(
+        find.descendant(of: topBar(), matching: entry),
+        offered ? findsOneWidget : findsNothing,
+      );
+      expect(findMaterialTooltip('更多播放选项'), findsNothing);
+      if (offered) {
+        // Right after casting, which it resembles: both hand the picture over.
+        expect(
+          tester.getTopLeft(entry).dx,
+          tester.getTopRight(findMaterialTooltip('投屏')).dx,
+        );
+        await opensRoomForm(tester, entry);
+      } else {
+        expect(find.text('一起看'), findsNothing);
+      }
+      await unmount(tester, engine);
+    });
+  }
+
+  // A live stream has few controls, so even a narrow window shows them all
+  // and never groups them into a more dialog.
+  for (final (content, target, offered) in cases.where((c) => c.$1 != 'live')) {
+    testWidgets(
+      'narrow window offers watch together in the more dialog: $content',
+      (tester) async {
+        final engine = await mountPanel(
+          tester,
+          width: 320,
+          window: _FakeWindowService(),
+          target: target,
+        );
+        // The top bar is full in a window this narrow, so the entry is not there.
+        expect(findMaterialTooltip('一起看'), findsNothing);
+        await expectInMoreDialog(tester, offered: offered);
+        await unmount(tester, engine);
+      },
+    );
+
+    testWidgets(
+      'phone in portrait reaches watch together in the more dialog: $content',
+      (tester) async {
+        final engine = await mountPanel(
+          tester,
+          width: 412,
+          size: const Size(412, 915),
+          window: _FakeWindowService(desktop: false, phoneRotation: false),
+          target: target,
+        );
+        expect(
+          find.byKey(const ValueKey('small-window-control-row')),
+          findsOneWidget,
+        );
+        expect(findMaterialTooltip('一起看'), findsNothing);
+        await expectInMoreDialog(tester, offered: offered);
+        await unmount(tester, engine);
+      },
+    );
+
+    testWidgets(
+      'phone in landscape keeps watch together in the top bar: $content',
+      (tester) async {
+        final engine = await mountPanel(
+          tester,
+          width: 915,
+          size: const Size(915, 412),
+          window: _FakeWindowService(desktop: false, phoneRotation: false),
+          target: target,
+        );
+        final entry = findMaterialTooltip('一起看').hitTestable();
+        expect(
+          find.descendant(of: topBar(), matching: entry),
+          offered ? findsOneWidget : findsNothing,
+        );
+        if (offered) {
+          await opensRoomForm(tester, entry);
+        } else {
+          expect(find.text('一起看'), findsNothing);
+        }
+        await unmount(tester, engine);
+      },
+    );
+  }
+
+  testWidgets('a live stream offers watch together in no layout', (
+    tester,
+  ) async {
+    for (final (window, width, size) in [
+      (_FakeWindowService(), 320.0, const Size(1400, 1000)),
+      (_FakeWindowService(), 780.0, const Size(1400, 1000)),
+      (
+        _FakeWindowService(desktop: false, phoneRotation: false),
+        412.0,
+        const Size(412, 915),
+      ),
+      (
+        _FakeWindowService(desktop: false, phoneRotation: false),
+        915.0,
+        const Size(915, 412),
+      ),
+    ]) {
+      final engine = await mountPanel(
+        tester,
+        width: width,
+        window: window,
+        target: const LivePlaybackTarget('12'),
+        size: size,
+      );
+      expect(findMaterialTooltip('一起看'), findsNothing);
+      expect(find.text('一起看'), findsNothing);
+      final more = findMaterialTooltip('更多播放选项').hitTestable();
+      if (more.evaluate().isNotEmpty) {
+        await tester.tap(more);
+        await tester.pumpAndSettle();
+        // Covers the more dialog and the popup menu alike.
+        expect(find.text('一起看'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+      await unmount(tester, engine);
+    }
+  });
 }
 
 void _expectPlayerSemantics(

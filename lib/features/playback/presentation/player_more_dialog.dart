@@ -20,10 +20,15 @@ class PlayerMoreDialog extends StatelessWidget {
     required this.playerBounds,
     required this.onSettings,
     this.onCapture,
+    this.onWatchTogether,
   });
 
   final PlaybackSession session;
   final VoidCallback? onCapture;
+
+  /// Opens the watch-together room. Offered for a small window, whose top bar
+  /// has no room for the button; null when the content cannot be shared.
+  final VoidCallback? onWatchTogether;
   final bool showInfo;
   final ValueGetter<Rect?> playerBounds;
   final Future<void> Function(int) onSettings;
@@ -157,6 +162,8 @@ class PlayerMoreDialog extends StatelessWidget {
           compact: true,
           menuItem: true,
         ),
+      if (onWatchTogether case final watch?)
+        action('一起看', Icons.groups_rounded, () => leave(watch)),
       if (session.error != null ||
           (media != null &&
               session.contentTarget is! OfflinePlaybackTarget &&

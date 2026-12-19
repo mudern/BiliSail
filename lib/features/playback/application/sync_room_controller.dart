@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../../domain/app_failure.dart';
 import '../data/io_sync_room_transport.dart';
 import '../data/sync_room_codec.dart';
+import '../domain/content_playback.dart';
 import '../domain/sync_room.dart';
 import '../domain/sync_room_transport.dart';
 import '../domain/sync_video_ref.dart';
@@ -36,6 +37,16 @@ final class MemorySyncRoomEnvironment implements SyncRoomEnvironment {
 /// Follows a video another member shared. The page opens it through its own
 /// navigation so history, queues and part selection behave as usual.
 typedef SyncOpenVideo = void Function(SyncVideoRef video);
+
+/// Whether [session] has something a room can share and keep in step.
+///
+/// A room carries a Bilibili video page, so a live stream or a downloaded
+/// file has nothing to offer, and a player that is only casting elsewhere
+/// has no local picture to drive.
+bool canWatchTogether(PlaybackSession session) =>
+    !session.isLive &&
+    session.contentTarget is! OfflinePlaybackTarget &&
+    !session.isCastingRemotely;
 
 /// Drives one watch-together room for one playback owner.
 ///
@@ -71,7 +82,7 @@ class SyncRoomController extends ChangeNotifier {
   final SyncRoomEnvironment environment;
   final PlaybackSession session;
 
-  /// False once the owning page is gone or its source has been replaced.
+  /// False once the owning page is gone or its account changed.
   final bool Function() isCurrent;
   final Duration connectTimeout;
   final Duration heartbeatInterval;
@@ -108,6 +119,10 @@ class SyncRoomController extends ChangeNotifier {
 
   /// True while the local player is showing the room's shared video.
   bool get followsShared => _binding.followsShared;
+
+  /// False once the owning page is gone or the account changed. The page
+  /// uses it to discard a controller whose room can no longer be shown.
+  bool get isValid => !_disposed && isCurrent();
 
   // ---------------------------------------------------------------------------
   // Sharing and outbound updates
