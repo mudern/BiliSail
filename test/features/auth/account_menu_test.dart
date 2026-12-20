@@ -10,6 +10,8 @@ import 'package:bilisail/features/auth/domain/account_overview.dart';
 import 'package:bilisail/features/auth/domain/auth_repository.dart';
 import 'package:bilisail/features/auth/presentation/account_button.dart';
 import 'package:bilisail/features/auth/presentation/account_menu.dart';
+import 'package:bilisail/features/playback/application/sync_room_controller.dart';
+import 'package:bilisail/features/playback/presentation/sync_room_dialog.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../messages/message_fakes.dart';
+import '../../support/sync_room_fakes.dart';
 
 void main() {
   setUpAll(() async {
@@ -205,6 +208,37 @@ void main() {
     expect(opened, 1);
     expect(find.byType(AccountMenu), findsNothing);
   });
+  testWidgets(
+    'desktop account panel opens the watch-together dialog from its own entry',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 800);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final transport = FakeSyncTransport();
+      final controller = SyncRoomController(
+        environment: FakeSyncEnvironment(transport),
+      );
+      addTearDown(controller.dispose);
+      await mount(
+        tester,
+        (_) {},
+        onWatchTogether: () {
+          showSyncRoomDialog(tester.element(find.byType(Scaffold)), controller);
+        },
+      );
+      await tester.ensureVisible(find.text('一起看'));
+      await tester.tap(find.text('一起看'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SyncRoomDialog), findsOneWidget);
+      expect(find.text('创建房间'), findsOneWidget);
+      expect(find.byType(AccountMenu), findsNothing);
+      await tester.tap(findMaterialTooltip('关闭'));
+      await tester.pumpAndSettle();
+    },
+  );
   testWidgets(
     'signed-in avatar closes the account panel before opening settings',
     (tester) async {
