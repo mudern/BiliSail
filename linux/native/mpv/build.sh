@@ -60,8 +60,11 @@ if [[ ! -s "$player/libmpv.so.2" ]]; then
     for p in "$src/recipe"/patch/mpv/*.patch "$here/linux-output.patch"; do patch -s -p1 < "$p"; done)
   cp "$here/context_bilisail_wayland.c" "$here/wayland_target.h" "$player/src/video/out/opengl/"
   cp "$here/joc_dependent.h" "$player/src/audio/decode/"
+  # The app supplies its own controls and diagnostics. LuaJIT can crash while
+  # loading mpv's built-in scripts when a new embedded player is opened.
   meson setup "$player/out" "$player/src" --buildtype=release -Dlibmpv=true -Dcplayer=false -Dvulkan=disabled \
-    -Dvaapi=enabled -Dvaapi-wayland=enabled -Degl-wayland=enabled -Ddmabuf-wayland=enabled -Dpipewire=disabled -Dpulse=enabled -Dalsa=enabled
+    -Dlua=disabled -Dvaapi=enabled -Dvaapi-wayland=enabled -Degl-wayland=enabled -Ddmabuf-wayland=enabled \
+    -Dpipewire=disabled -Dpulse=enabled -Dalsa=enabled
   ninja -C "$player/out" -j"$jobs"
   cp -L "$player/out/libmpv.so.2" "$player/libmpv.tmp"
   mv "$player/libmpv.tmp" "$player/libmpv.so.2"
