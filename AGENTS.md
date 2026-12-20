@@ -20,7 +20,7 @@ BiliSail 是用 Flutter 和 Dart 编写的 Bilibili 第三方客户端。仓库�
 | 协议与账号 | [API 方案](docs/api-design.md) · [统一登录](docs/unified-login-design.md) · [私信 gRPC 与收藏](docs/validation/grpc-messages-and-favorites.md) · [动态互动](docs/validation/dynamic-interactions.md) |
 | 推荐、历史与上报 | [App 推荐](docs/app-recommendation-design.md) · [云端观看历史](docs/validation/cloud-watch-history.md) · [播放进度上报](docs/validation/cloud-playback-progress.md) |
 | 播放、弹幕与队列 | [播放设计](docs/playback-and-danmaku.md) · [线路恢复](docs/validation/native-route-recovery-2026-12-05.md) · [队列顺序与分页](docs/validation/favorite-playback-queue.md) · [后台播放](docs/validation/android-background-playback.md) |
-| 投屏与离线 | [DLNA](docs/validation/dlna-casting.md) · [遥控与连播](docs/validation/casting-remote-player.md) · [下载](docs/downloads.md) · [离线播放](docs/offline-playback-page-design.md) · [封装组件](packages/bili_mux/README.md) |
+| 投屏与离线 | [DLNA](docs/validation/dlna-casting.md) · [遥控与连播](docs/validation/casting-remote-player.md) · [一起看](docs/validation/watch-together.md) · [下载](docs/downloads.md) · [离线播放](docs/offline-playback-page-design.md) · [封装组件](packages/bili_mux/README.md) |
 | 原生媒体 | [media-kit 链路](docs/validation/predidit-playback-2026-11-23.md) · [杜比音频](docs/dolby-atmos-playback.md) · [Windows／Android HDR](docs/validation/windows-android-native-hdr.md) · [Apple EDR／JOC](docs/validation/apple-edr-joc.md) · [Linux HDR／Atmos](docs/validation/linux-hdr-atmos.md) |
 | 构建与发行 | [CI/CD](docs/validation/ci-cd.md) · [Android 分包](docs/android-tv/w10-distribution.md) · [macOS 启动与安全存储](docs/validation/macos-release-startup.md) · [iOS／Linux](docs/validation/ios-linux.md) |
 

@@ -477,6 +477,29 @@ void main() {
     );
 
     test(
+      'opens the shared video through the fallback when no page is attached',
+      () async {
+        final fallback = <SyncVideoRef>[];
+        controller.dispose();
+        controller = SyncRoomController(
+          environment: FakeSyncEnvironment(transport),
+        );
+        await controller.createRoom(_server);
+        connection.receive(_created);
+        await _settle();
+        final sharedUrl = _urlOf(_secondBvid);
+        connection.receive(
+          _stateFrame(sharedUrl: sharedUrl, playback: _at(sharedUrl, 10)),
+        );
+        await _settle();
+        expect(controller.state.shared?.bvid, _secondBvid);
+        controller.openShared(fallback: fallback.add);
+        expect(fallback.single.bvid, _secondBvid);
+        expect(controller.state.shared?.bvid, _secondBvid);
+      },
+    );
+
+    test(
       'shares the video of the live page, not the page the room opened on',
       () async {
         await joined();

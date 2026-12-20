@@ -1,6 +1,7 @@
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
 import 'package:bilisail/features/playback/data/io_sync_room_transport.dart';
 import 'package:bilisail/features/playback/domain/sync_room.dart';
+import 'package:bilisail/features/playback/domain/sync_video_ref.dart';
 import 'package:bilisail/features/playback/presentation/sync_room_dialog.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +20,13 @@ const _state =
     '{"type":"room:state","payload":{"roomCode":"ABC123",'
     '"members":[{"id":"me","name":"BiliSail"},{"id":"peer","name":"Browser"}],'
     '"sharedVideo":null,"playback":null}}';
+
+/// A room state where someone else shared a video.
+const _sharedState =
+    '{"type":"room:state","payload":{"roomCode":"ABC123",'
+    '"members":[{"id":"me","name":"BiliSail"},{"id":"peer","name":"Browser"}],'
+    '"sharedVideo":{"url":"https://www.bilibili.com/video/BV1ab411c7mD",'
+    '"title":"共享视频"},"playback":null}}';
 
 /// The server's answer to a create, then the first room state.
 const _joined = [
@@ -82,7 +90,11 @@ void main() {
   tearDown(() => controller.dispose());
 
   /// Opens the dialog the way the player does: as a route pushed from a page.
-  Future<void> mount(WidgetTester tester, {required bool television}) async {
+  Future<void> mount(
+    WidgetTester tester, {
+    required bool television,
+    SyncOpenVideo? onOpenVideo,
+  }) async {
     await tester.pumpWidget(
       withTelevisionScope(
         MaterialApp(
@@ -90,7 +102,11 @@ void main() {
             body: Builder(
               builder: (context) => Center(
                 child: TextButton(
-                  onPressed: () => showSyncRoomDialog(context, controller),
+                  onPressed: () => showSyncRoomDialog(
+                    context,
+                    controller,
+                    onOpenVideo: onOpenVideo,
+                  ),
                   child: const Text('打开'),
                 ),
               ),
@@ -199,6 +215,26 @@ void main() {
     await tester.tap(find.text('同步当前视频'));
     await tester.pumpAndSettle();
     expect(connection.sent.last, 'video:share');
+    await close(tester);
+  });
+
+  testWidgets('opens a shared video through the fallback without a page', (
+    tester,
+  ) async {
+    controller.dispose();
+    controller = SyncRoomController(
+      environment: FakeSyncEnvironment(transport),
+    );
+    final opened = <SyncVideoRef>[];
+    await mount(tester, television: false, onOpenVideo: opened.add);
+    await createRoom(tester);
+    connection.receive(_sharedState);
+    await tester.pumpAndSettle();
+    expect(find.text('共享视频'), findsOneWidget);
+    await tester.tap(find.text('打开共享视频'));
+    await tester.pumpAndSettle();
+    expect(opened.single.bvid, 'BV1ab411c7mD');
+    expect(find.text('一起看'), findsNothing);
     await close(tester);
   });
 

@@ -41,13 +41,16 @@ import '../domain/video.dart';
 import '../features/video/application/video_extras_controller.dart';
 import '../features/library/application/library_controller.dart';
 import '../features/playback/presentation/playback_panel.dart';
+import '../features/playback/presentation/sync_room_dialog.dart';
 import '../features/playback/application/playback_session.dart';
+import '../features/playback/application/sync_room_controller.dart';
 import '../features/playback/presentation/playback_snapshot_builder.dart';
 import '../features/settings/application/settings_controller.dart';
 import '../features/settings/presentation/app_update_host.dart';
 import '../features/settings/domain/app_settings.dart';
 import '../shared/ui/app_notice.dart';
 import '../shared/ui/video_card_interaction_scope.dart';
+import '../shared/ui/workspace_link.dart';
 import '../shared/ui/live_card_preview_scope.dart';
 import '../features/live/application/live_card_preview_controller.dart';
 import '../shared/ui/smooth_scroll_behavior.dart';
@@ -366,6 +369,31 @@ class _BiliAppState extends ConsumerState<BiliApp> {
                 )
               : path,
         ),
+        onWatchTogether: () {
+          final controller = ref.read(watchTogetherProvider);
+          unawaited(
+            showSyncRoomDialog(
+              context,
+              controller,
+              onOpenVideo: (video) {
+                final target = Uri.parse(video.location);
+                final location = target
+                    .replace(
+                      queryParameters: {
+                        ...target.queryParameters,
+                        'message_request': DateTime.now().microsecondsSinceEpoch
+                            .toString(),
+                      },
+                    )
+                    .toString();
+                final navigate =
+                    ref.read(workspaceContentLinksProvider)?.navigate ??
+                    context.openWorkspaceLink;
+                navigate(location);
+              },
+            ),
+          );
+        },
       ),
       actionsBuilder: (context, detail, part) => VideoActionsBar(
         onDownload: () => _downloadVideo(context, detail, part),

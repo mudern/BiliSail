@@ -15,9 +15,15 @@ import 'account_dialog.dart';
 export 'account_dialog.dart';
 
 class AccountButton extends ConsumerWidget {
-  const AccountButton({super.key, this.onOpenUser, this.onNavigate});
+  const AccountButton({
+    super.key,
+    this.onOpenUser,
+    this.onNavigate,
+    this.onWatchTogether,
+  });
   final ValueChanged<UserId>? onOpenUser;
   final ValueChanged<String>? onNavigate;
+  final VoidCallback? onWatchTogether;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -49,8 +55,11 @@ class AccountButton extends ConsumerWidget {
             transitionDuration: shouldReduceMotion(context)
                 ? Duration.zero
                 : const Duration(milliseconds: 280),
-            pageBuilder: (_, _, _) =>
-                AccountMenu(onOpenUser: onOpenUser, onNavigate: onNavigate),
+            pageBuilder: (_, _, _) => AccountMenu(
+              onOpenUser: onOpenUser,
+              onNavigate: onNavigate,
+              onWatchTogether: onWatchTogether,
+            ),
             transitionBuilder: (_, animation, _, child) => Align(
               alignment: Alignment.centerRight,
               child: SlideTransition(

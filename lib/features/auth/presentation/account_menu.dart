@@ -15,11 +15,13 @@ class AccountMenu extends ConsumerWidget {
     super.key,
     this.onOpenUser,
     this.onNavigate,
+    this.onWatchTogether,
     this.embedded = false,
     this.onLogin,
   });
   final ValueChanged<UserId>? onOpenUser;
   final ValueChanged<String>? onNavigate;
+  final VoidCallback? onWatchTogether;
   final bool embedded;
   final VoidCallback? onLogin;
 
@@ -59,6 +61,7 @@ class AccountMenu extends ConsumerWidget {
       String path, {
       bool profile = false,
       Widget? trailing,
+      VoidCallback? onTap,
     }) => ListTile(
       autofocus: tv && !embedded && profile,
       minTileHeight: 48,
@@ -66,7 +69,7 @@ class AccountMenu extends ConsumerWidget {
       leading: Icon(icon, size: 20),
       title: Text(title),
       trailing: trailing,
-      onTap: () => go(path, profile: profile),
+      onTap: onTap ?? () => go(path, profile: profile),
     );
     Widget statistic(String label, int? value, String section) => Expanded(
       child: TextButton(
@@ -238,6 +241,16 @@ class AccountMenu extends ConsumerWidget {
                     ),
                     item('我的收藏', Icons.star_border, '/me?section=favorites'),
                     item('历史记录', Icons.history, '/me?section=history'),
+                    if (onWatchTogether case final open?)
+                      item(
+                        '一起看',
+                        Icons.groups_rounded,
+                        '',
+                        onTap: () {
+                          if (!embedded) Navigator.pop(context);
+                          open();
+                        },
+                      ),
                     if (embedded)
                       item('下载管理', Icons.download_outlined, '/downloads'),
                     item(

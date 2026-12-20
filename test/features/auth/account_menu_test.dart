@@ -101,6 +101,7 @@ void main() {
     EdgeInsets safeArea = EdgeInsets.zero,
     bool settleOpen = true,
     AccountMessageIndicator indicator = const AccountMessageIndicator(count: 3),
+    VoidCallback? onWatchTogether,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -134,7 +135,10 @@ void main() {
             home: Scaffold(
               body: Align(
                 alignment: Alignment.topRight,
-                child: AccountButton(onNavigate: navigate),
+                child: AccountButton(
+                  onNavigate: navigate,
+                  onWatchTogether: onWatchTogether,
+                ),
               ),
             ),
           ),
@@ -190,6 +194,17 @@ void main() {
       expect(find.byType(AccountMenu), findsNothing);
     },
   );
+  testWidgets('account panel opens watch together and closes itself', (
+    tester,
+  ) async {
+    var opened = 0;
+    await mount(tester, (_) {}, onWatchTogether: () => opened++);
+    await tester.ensureVisible(find.text('一起看'));
+    await tester.tap(find.text('一起看'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.byType(AccountMenu), findsNothing);
+  });
   testWidgets(
     'signed-in avatar closes the account panel before opening settings',
     (tester) async {

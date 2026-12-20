@@ -11,12 +11,18 @@ import '../application/sync_room_controller.dart';
 import '../domain/sync_room.dart';
 
 /// Opens the watch-together dialog for [controller]. Resolves when it closes.
+///
+/// [onOpenVideo] is used when the user opens the shared video while no
+/// playback page is attached, such as when the room was opened from the
+/// account menu.
 Future<void> showSyncRoomDialog(
   BuildContext context,
-  SyncRoomController controller,
-) => showAppDialog<void>(
+  SyncRoomController controller, {
+  SyncOpenVideo? onOpenVideo,
+}) => showAppDialog<void>(
   context: context,
-  builder: (context) => SyncRoomDialog(controller: controller),
+  builder: (context) =>
+      SyncRoomDialog(controller: controller, onOpenVideo: onOpenVideo),
 );
 
 /// Watch-together room: join or create one, then see and drive it.
@@ -26,9 +32,10 @@ Future<void> showSyncRoomDialog(
 /// D-pad editor on television; the first actionable control takes focus when
 /// the dialog opens so the remote never starts on decoration.
 class SyncRoomDialog extends StatefulWidget {
-  const SyncRoomDialog({super.key, required this.controller});
+  const SyncRoomDialog({super.key, required this.controller, this.onOpenVideo});
 
   final SyncRoomController controller;
+  final SyncOpenVideo? onOpenVideo;
 
   @override
   State<SyncRoomDialog> createState() => _SyncRoomDialogState();
@@ -306,7 +313,7 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
               FilledButton(
                 onPressed: () {
                   Navigator.pop(context);
-                  widget.controller.openShared();
+                  widget.controller.openShared(fallback: widget.onOpenVideo);
                 },
                 child: const Text('打开共享视频'),
               ),

@@ -619,10 +619,18 @@ class SyncRoomController extends ChangeNotifier {
 
   /// Opens the room's shared video on the user's request, such as through
   /// the dialog's button after an automatic follow was declined or missed.
-  void openShared() {
+  ///
+  /// When no playback page is attached (the room was opened from outside the
+  /// player), [fallback] performs the same navigation through the app's
+  /// workspace links.
+  void openShared({SyncOpenVideo? fallback}) {
     final shared = _state.shared;
+    if (_disposed || shared == null) return;
     final page = _livePage;
-    if (_disposed || shared == null || page == null) return;
+    if (page == null) {
+      fallback?.call(shared);
+      return;
+    }
     _followedUrl = shared.url.toString();
     ++_followRevision;
     page.openVideo(shared);
