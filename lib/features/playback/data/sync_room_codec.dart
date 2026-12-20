@@ -86,23 +86,20 @@ final class SyncRoomCodec {
   }) => SyncRoomMessage(SyncRoomMessage.shareVideo, {
     'memberToken': memberToken,
     'video': {'videoId': video.id, 'url': video.url.toString(), 'title': title},
-    'playback': _playbackJson(video, playback),
+    'playback': _playbackJson(video.url.toString(), playback),
   });
 
   SyncRoomMessage updatePlayback({
     required String memberToken,
-    required SyncVideoRef video,
+    required String sharedUrl,
     required SyncOutgoingPlayback playback,
   }) => SyncRoomMessage(SyncRoomMessage.updatePlayback, {
     'memberToken': memberToken,
-    'playback': _playbackJson(video, playback),
+    'playback': _playbackJson(sharedUrl, playback),
   });
 
-  Map<String, Object?> _playbackJson(
-    SyncVideoRef video,
-    SyncOutgoingPlayback p,
-  ) => {
-    'url': video.url.toString(),
+  Map<String, Object?> _playbackJson(String url, SyncOutgoingPlayback p) => {
+    'url': url,
     'currentTime': p.position.inMicroseconds / Duration.microsecondsPerSecond,
     'playState': p.playing ? 'playing' : 'paused',
     'playbackRate': p.rate,
@@ -165,7 +162,7 @@ final class SyncRoomCodec {
       shared: sharedUrl == null ? null : SyncVideoRef.parse(sharedUrl),
       sharedUrl: sharedUrl,
       sharedTitle: sharedTitle,
-      playback: _playback(p['playback']),
+      playback: _playback(p['playback'], _int(p['playbackAgeMs'])),
     );
   }
 
@@ -185,7 +182,7 @@ final class SyncRoomCodec {
   String? errorCode(SyncRoomMessage message) =>
       _clip(_string(message.payload['code']), 64);
 
-  SyncPlayback? _playback(Object? raw) {
+  SyncPlayback? _playback(Object? raw, int? ageMs) {
     if (raw is! Map<String, Object?>) return null;
     final url = _string(raw['url']);
     final position = _number(raw['currentTime']);
@@ -212,7 +209,7 @@ final class SyncRoomCodec {
       actorId: actorId,
       sequence: sequence,
       serverTime: serverTime,
-      age: Duration.zero,
+      age: Duration(milliseconds: (ageMs ?? 0).clamp(0, 86400000)),
       explicitSeek: intent == 'explicit-seek',
     );
   }

@@ -19,6 +19,8 @@ import 'package:bilisail/shared/ui/playback_page_commands.dart';
 import 'package:bilisail/shared/ui/paging_tab_strip.dart';
 import 'package:bilisail/core/presentation/workspace_activity.dart';
 import 'package:bilisail/domain/app_failure.dart';
+import 'package:bilisail/domain/content_link.dart';
+import 'package:bilisail/shared/ui/content_link_scope.dart';
 import 'package:bilisail/domain/responsive_layout_settings.dart';
 import 'package:bilisail/shared/ui/responsive_layout_scope.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
@@ -75,6 +77,51 @@ final _season = PgcSeason(
 );
 
 void main() {
+  testWidgets('a new room request reselects the episode in the current URL', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1440, 920);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final auth = _Auth();
+    addTearDown(auth.dispose);
+    final link = ValueNotifier(const ContentLink());
+    addTearDown(link.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pgcRepositoryProvider.overrideWithValue(_Repo()),
+          authRepositoryProvider.overrideWithValue(auth),
+        ],
+        child: InputTestApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: link,
+              builder: (_, value, child) =>
+                  ContentLinkScope(link: value, child: child!),
+              child: PgcScreen(
+                episodeId: 'e1',
+                playerBuilder: (_, _, episode) =>
+                    Text('播放 ${episode.episodeId}'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('播放 e1'), findsOneWidget);
+    final secondEpisode = find.byKey(const ValueKey('pgc-episode-e2'));
+    await tester.ensureVisible(secondEpisode);
+    await tester.tap(secondEpisode);
+    await tester.pumpAndSettle();
+    expect(find.text('播放 e2'), findsOneWidget);
+    link.value = const ContentLink(requestId: '1');
+    await tester.pumpAndSettle();
+    expect(find.text('播放 e1'), findsOneWidget);
+  });
+
   testWidgets(
     'TV PGC details skip static text and reach episodes before related seasons',
     (tester) async {

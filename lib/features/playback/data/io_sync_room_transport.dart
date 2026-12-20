@@ -47,8 +47,6 @@ final class IoSyncRoomTransport implements SyncRoomTransport {
         ..set(HttpHeaders.userAgentHeader, 'BiliSail');
       final response = await request.close().timeout(timeout);
       if (response.statusCode == HttpStatus.forbidden) {
-        // Drain so the socket can be released before it is closed.
-        await response.drain<void>().catchError((Object _) {});
         throw const AppFailure(AppFailureKind.permission, 'originNotAllowed');
       }
       final expected = base64Encode(
@@ -60,7 +58,6 @@ final class IoSyncRoomTransport implements SyncRoomTransport {
           response.headers.value(HttpHeaders.upgradeHeader)?.toLowerCase() ==
               'websocket';
       if (!upgraded) {
-        await response.drain<void>().catchError((Object _) {});
         throw const AppFailure(AppFailureKind.network, 'disconnected');
       }
       final socket = await response.detachSocket();

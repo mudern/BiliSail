@@ -144,7 +144,7 @@ void main() {
         '{"roomCode":"ABC123","members":[{"id":"a","name":"BiliSail"},'
         '{"id":"b","name":"Browser"}],'
         '"sharedVideo":{"url":"$_videoUrl","title":"A video"},'
-        '"playback":{"url":"$_videoUrl","currentTime":12.5,'
+        '"playbackAgeMs":1350,"playback":{"url":"$_videoUrl","currentTime":12.5,'
         '"playState":"playing","playbackRate":1.25,"actorId":"b","seq":3,'
         '"serverTime":9,"syncIntent":"explicit-seek"}}',
       );
@@ -159,6 +159,7 @@ void main() {
       expect(playback.actorId, 'b');
       expect(playback.sequence, 3);
       expect(playback.serverTime, 9);
+      expect(playback.age, const Duration(milliseconds: 1350));
       expect(playback.explicitSeek, isTrue);
     });
 
@@ -173,11 +174,11 @@ void main() {
     test('keeps the title of a share this app cannot play', () {
       final state = update(
         '{"roomCode":"ABC123","members":[],'
-        '"sharedVideo":{"url":"https://www.bilibili.com/bangumi/play/ep1",'
+        '"sharedVideo":{"url":"https://www.bilibili.com/bangumi/play/ss1",'
         '"title":"An episode"}}',
       );
       expect(state?.shared, isNull);
-      expect(state?.sharedUrl, 'https://www.bilibili.com/bangumi/play/ep1');
+      expect(state?.sharedUrl, 'https://www.bilibili.com/bangumi/play/ss1');
       expect(state?.sharedTitle, 'An episode');
     });
 
@@ -270,7 +271,7 @@ void main() {
         codec.encode(
           codec.updatePlayback(
             memberToken: 'mt',
-            video: video,
+            sharedUrl: '$_videoUrl?p=1',
             playback: playback.copyWith(
               explicitSeek: false,
               explicitRateChange: true,
@@ -279,6 +280,7 @@ void main() {
         ),
       );
       final sent = frame!.payload['playback'] as Map;
+      expect(sent['url'], '$_videoUrl?p=1');
       expect(sent['syncIntent'], 'explicit-ratechange');
       expect(sent.containsKey('userInitiated'), isTrue);
     });
@@ -288,7 +290,7 @@ void main() {
         codec.encode(
           codec.updatePlayback(
             memberToken: 'mt',
-            video: video,
+            sharedUrl: '$_videoUrl?p=1',
             playback: playback.copyWith(
               explicitSeek: false,
               userInitiated: false,

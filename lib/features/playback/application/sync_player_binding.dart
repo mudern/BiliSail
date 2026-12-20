@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:bili_player/bili_player.dart';
 
+import '../domain/content_playback.dart';
 import '../domain/sync_room.dart';
 import '../domain/sync_video_ref.dart';
 import 'playback_session.dart';
@@ -45,6 +46,7 @@ final class SyncPlayerBinding {
     required this.session,
     required this.selfId,
     required this.onLocalChange,
+    this.onVideoChanged,
     this.tolerance = const Duration(milliseconds: 1500),
     this.seekTolerance = const Duration(milliseconds: 250),
     Duration Function()? now,
@@ -57,6 +59,8 @@ final class SyncPlayerBinding {
   /// Our member id, read each time because it changes with every join.
   final String? Function() selfId;
   final void Function(LocalPlaybackChange change) onLocalChange;
+  final void Function()? onVideoChanged;
+  SyncVideoRef? _lastObservedVideo;
   final Duration tolerance;
   final Duration seekTolerance;
   final Duration Function() _now;
@@ -88,14 +92,41 @@ final class SyncPlayerBinding {
   /// Which shared video the binding is currently tracking.
   SyncVideoRef? _shared;
 
-  bool _seekUnderway = false;
+  /// Where the seek we issued on the room's behalf is headed. Set until the
+  /// player gets there, so the jump is never read as the user scrubbing.
+  Duration? _seekTo;
+  Duration _settlingTolerance = Duration.zero;
+
+  /// When we last issued commands on the room's behalf.
+  Duration _settlingSince = Duration.zero;
+
+  /// Play state and rate the room last asked for, kept until a snapshot shows
+  /// the player has reached them. Until then a snapshot that disagrees is the
+  /// player still catching up, such as autoplay winning the race against our
+  /// pause, so it is corrected rather than reported as the user's doing.
+  (bool playing, double rate)? _holding;
+
+  /// How long to keep waiting for the player to land where we asked before
+  /// giving up and taking its state as it is.
+  static const _settleTimeout = Duration(seconds: 5);
+
   double _lastRate = 1;
   bool _lastPlaying = false;
   Duration _lastSettledPosition = Duration.zero;
 
   /// The video the session is playing, when a room could sync it.
   SyncVideoRef? get currentVideo {
-    if (session.isLive || session.isResolving) return null;
+    if (session.isResolving || session.isCastingRemotely) return null;
+    switch (session.contentTarget) {
+      case PgcPlaybackTarget(:final episodeId):
+        return SyncVideoRef.episodeIdPattern.hasMatch(episodeId)
+            ? SyncVideoRef.episode(episodeId)
+            : null;
+      case null:
+        break;
+      default:
+        return null;
+    }
     final detail = session.detail;
     final part = session.part;
     if (detail == null || part == null) return null;
@@ -119,7 +150,8 @@ final class SyncPlayerBinding {
     _pending = null;
     _offered = null;
     _lastApplied = null;
-    _seekUnderway = false;
+    _seekTo = null;
+    _holding = null;
     if (followsShared) _remember();
     // Already on the shared video: the room's state is offered right after
     // this, so the next snapshot needs no catch-up.
@@ -127,10 +159,13 @@ final class SyncPlayerBinding {
   }
 
   /// Offers a remote playback. Applied now if possible, else when ready.
-  void onRemotePlayback(SyncPlayback? playback) {
+  void onRemotePlayback(SyncPlayback? playback, {bool restoring = false}) {
     if (_disposed || playback == null) return;
     final self = selfId();
-    if (self != null && playback.actorId == self) return;
+    if (!restoring && self != null && playback.actorId == self) {
+      _offered = null;
+      return;
+    }
     final video = SyncVideoRef.parse(playback.url.toString());
     if (video == null) return;
     _offered = (playback, _now());
@@ -148,11 +183,6 @@ final class SyncPlayerBinding {
     // Counted from when the room sent it, not from when we got around to it.
     _lastAppliedAt = _offered?.$2 ?? _now();
     _applyPending();
-  }
-
-  /// The session reports a settled position after a seek we issued.
-  void seekSettled() {
-    _seekUnderway = false;
   }
 
   void _applyPending() {
@@ -186,17 +216,23 @@ final class SyncPlayerBinding {
     final drift = (target - snapshot.position).abs();
     _applyingRemote = true;
     try {
+      _settlingSince = _now();
+      _settlingTolerance = allowed;
       if (drift > allowed) {
-        _seekUnderway = true;
+        _seekTo = target;
         unawaited(session.seek(target));
       }
       if (snapshot.rate != remote.rate) {
         unawaited(session.setRate(remote.rate));
       }
       final ended = snapshot.phase == PlaybackPhase.ended;
-      if (remote.playing && snapshot.phase != PlaybackPhase.playing && !ended) {
+      final playing = snapshot.phase == PlaybackPhase.playing;
+      if (remote.playing && !playing && !ended) {
         unawaited(session.play());
-      } else if (!remote.playing && snapshot.phase == PlaybackPhase.playing) {
+      } else if (!remote.playing &&
+          !ended &&
+          (playing || snapshot.desiredPlaying)) {
+        // Also ahead of an autoplay that has not started yet.
         unawaited(session.pause());
       }
       // The commands above land asynchronously. Remember the state we asked
@@ -204,9 +240,39 @@ final class SyncPlayerBinding {
       _lastRate = remote.rate;
       _lastPlaying = remote.playing;
       _lastSettledPosition = target;
+      _holding = (remote.playing, remote.rate);
     } finally {
       _applyingRemote = false;
     }
+  }
+
+  /// Whether the player has reached the state we asked for. On the way there
+  /// a disagreement is the player still catching up, such as autoplay winning
+  /// the race against our pause, so it is corrected instead of reported. An
+  /// engine can report a quiet snapshot before it starts seeking, so a
+  /// snapshot that is merely not seeking proves nothing; the arrival window
+  /// widens with time because a playing room moves on from the place we asked
+  /// for. After [_settleTimeout] the player is taken as it is.
+  bool _landed(PlaybackSnapshot snapshot) {
+    final waited = _now() - _settlingSince;
+    if (waited >= _settleTimeout) return true;
+    if (_holding case (final wantPlaying, final wantRate)) {
+      final playing = snapshot.phase == PlaybackPhase.playing;
+      if (playing != wantPlaying) {
+        unawaited(wantPlaying ? session.play() : session.pause());
+        return false;
+      }
+      if (snapshot.rate != wantRate) {
+        unawaited(session.setRate(wantRate));
+        return false;
+      }
+    }
+    final seekTo = _seekTo;
+    if (seekTo != null &&
+        (snapshot.position - seekTo).abs() > _settlingTolerance + waited) {
+      return false;
+    }
+    return true;
   }
 
   void _remember() {
@@ -221,8 +287,16 @@ final class SyncPlayerBinding {
     final snapshot = session.snapshots.value;
     if (_applyingRemote) return;
     final local = currentVideo;
+    if (local != _lastObservedVideo) {
+      _lastObservedVideo = local;
+      onVideoChanged?.call();
+    }
     if (!followsShared || local == null) {
       _alignedVideo = null;
+      _lastApplied = null;
+      _pending = null;
+      _holding = null;
+      _seekTo = null;
       _remember();
       return;
     }
@@ -246,11 +320,12 @@ final class SyncPlayerBinding {
         phase == PlaybackPhase.playing || phase == PlaybackPhase.paused;
     if (!settled) return;
 
-    // A seek we issued on the room's behalf: wait for the position to settle,
-    // then stop treating further movement as ours.
-    if (_seekUnderway) {
-      if (snapshot.isSeeking) return;
-      _seekUnderway = false;
+    // Commands we issued land asynchronously. Until the player shows the
+    // state we asked for, nothing it does is the user's doing.
+    if (_holding != null || _seekTo != null) {
+      if (!_landed(snapshot)) return;
+      _holding = null;
+      _seekTo = null;
       _remember();
       return;
     }
@@ -286,10 +361,17 @@ final class SyncPlayerBinding {
     );
   }
 
-  /// Position and state to send as a periodic heartbeat. Null when paused or
-  /// not on the shared video, so a paused room stays quiet.
+  /// Position and state to send as a periodic heartbeat. Null when paused,
+  /// still settling on a command, or not on the shared video, so a paused
+  /// room stays quiet and a player mid-catch-up speaks for no one.
   LocalPlaybackChange? heartbeat() {
-    if (_disposed || _applyingRemote || !followsShared) return null;
+    if (_disposed ||
+        _applyingRemote ||
+        !followsShared ||
+        _holding != null ||
+        _seekTo != null) {
+      return null;
+    }
     final snapshot = session.snapshots.value;
     if (snapshot.phase != PlaybackPhase.playing || snapshot.isSeeking) {
       return null;

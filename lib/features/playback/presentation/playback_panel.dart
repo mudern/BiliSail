@@ -293,6 +293,9 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
       WidgetsBinding.instance.addPostFrameCallback((_) => _joinWatchTogether());
     }
     if (!active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_active) _watchTogether?.refreshPlaybackPage();
+      });
       _dismissMiniPlayer();
       _landscapeRotationPending = false;
       _shortcuts.cancel();
@@ -449,6 +452,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
             position: _takeLinkPosition(),
           ),
         );
+        if (_active) _joinWatchTogether();
       } else if (widget.target is LivePlaybackTarget &&
           widget.title != oldWidget.title) {
         _session.updateContentTitle(this, widget.target, widget.title);
@@ -480,6 +484,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     } else {
       _syncDeviceOrientation();
     }
+    _watchTogether?.refreshPlaybackPage();
     _pauseInBackground(state);
   }
 
@@ -967,6 +972,11 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     }
   }
 
+  bool get _roomPageActive =>
+      mounted &&
+      _active &&
+      !_mustPauseInBackground(WidgetsBinding.instance.lifecycleState);
+
   /// Joins the app's watch-together room with this page. Called when the page
   /// first shows and every time the user comes back to it, so that the room
   /// follows the page the user is on: a shared video opens another page, and
@@ -975,9 +985,14 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   /// never keep a room alive.
   void _joinWatchTogether() {
     if (!mounted || !_active) return;
-    if (_session.isLive || _session.contentTarget is OfflinePlaybackTarget) {
+    if (widget.target != null && widget.target is! PgcPlaybackTarget) {
+      if (_watchTogetherPage case final page?) {
+        _watchTogetherPage = null;
+        _watchTogether?.detach(page);
+      }
       return;
     }
+    if (!_roomPageActive || !canWatchTogether(_session)) return;
     // The room is one provider for the whole app, so every read hands back
     // the same controller.
     final controller = ref.read(watchTogetherProvider);
@@ -985,7 +1000,7 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     controller.attach(
       _watchTogetherPage ??= SyncRoomPage(
         session: _session,
-        isLive: () => mounted && _active,
+        isLive: () => _roomPageActive,
         openVideo: _openSharedVideo,
       ),
     );
@@ -1013,17 +1028,19 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
   /// other video: through workspace navigation, so history and queues apply.
   void _openSharedVideo(SyncVideoRef video) {
     if (!mounted || !_active) return;
-    // The video route takes `cid` for an exact part and `p` otherwise.
-    final cid = video.cid;
-    final String query;
-    if (cid != null) {
-      query = '?cid=$cid';
-    } else if (video.page > 1) {
-      query = '?p=${video.page}';
-    } else {
-      query = '';
-    }
-    context.openWorkspaceLink('/video/${video.bvid}$query');
+    final target = Uri.parse(video.location);
+    final location = target
+        .replace(
+          queryParameters: {
+            ...target.queryParameters,
+            'message_request': DateTime.now().microsecondsSinceEpoch.toString(),
+          },
+        )
+        .toString();
+    final navigate =
+        ref.read(workspaceContentLinksProvider)?.navigate ??
+        context.openWorkspaceLink;
+    _navigateFromPlayer(() => navigate(location));
   }
 
   void _syncCasting() {
@@ -1049,6 +1066,8 @@ class _PlaybackPanelState extends ConsumerState<PlaybackPanel>
     if (active != null) _unlock();
     _remote.value = active;
     _session.setRemotePlayback(this, active != null);
+    if (active == null) _joinWatchTogether();
+    _watchTogether?.refreshPlaybackPage();
     _syncFeaturedSurface();
   }
 

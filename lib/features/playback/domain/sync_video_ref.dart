@@ -1,12 +1,19 @@
-/// A Bilibili UGC video as the watch-together room identifies it.
+/// A Bilibili video or bangumi episode as the watch-together room identifies it.
 ///
 /// The room protocol keys playback on a page URL. Parts are addressed either by
 /// [cid] (exact media) or by [page] number, never both.
 final class SyncVideoRef {
-  const SyncVideoRef({required this.bvid, this.page = 1, this.cid});
+  const SyncVideoRef({required String this.bvid, this.page = 1, this.cid})
+    : episodeId = null;
+
+  const SyncVideoRef.episode(String this.episodeId)
+    : bvid = null,
+      page = 1,
+      cid = null;
 
   /// `BV` id without any prefix or query.
-  final String bvid;
+  final String? bvid;
+  final String? episodeId;
 
   /// 1-based part number. Only meaningful when [cid] is null.
   final int page;
@@ -15,26 +22,33 @@ final class SyncVideoRef {
   final String? cid;
 
   static final RegExp _bvidPattern = RegExp(r'^BV[0-9A-Za-z]{10}$');
+  static final episodeIdPattern = RegExp(r'^[1-9][0-9]{0,18}$');
+  static final _episodePath = RegExp(r'^/bangumi/play/ep([1-9][0-9]{0,18})$');
   static final RegExp _listPath = RegExp(
     r'^/(?:list|medialist/play)/(?:watchlater|ml[0-9]+|[0-9]+)$',
   );
 
-  /// Share URL that the browser extension and the server both understand.
-  ///
-  /// Built without a query map when there is nothing to address: passing an
-  /// empty map to `Uri.https` yields a trailing `?`.
-  Uri get url =>
-      Uri.https('www.bilibili.com', '/video/$bvid', switch ((cid, page)) {
-        (final cid?, _) => {'cid': cid},
-        (_, > 1) => {'p': '$page'},
-        _ => null,
-      });
+  Map<String, String>? get _partQuery => switch ((cid, page)) {
+    (final cid?, _) => {'cid': cid},
+    (_, > 1) => {'p': '$page'},
+    _ => null,
+  };
 
-  /// Stable id used as `videoId`. Mirrors the extension so both sides agree
-  /// on whether two references name the same video.
+  Uri get url => Uri.https(
+    'www.bilibili.com',
+    episodeId == null ? '/video/$bvid' : '/bangumi/play/ep$episodeId',
+    _partQuery,
+  );
+
+  String get location => Uri(
+    path: episodeId == null ? '/video/$bvid' : '/pgc/episode/$episodeId',
+    queryParameters: episodeId == null ? _partQuery ?? {'p': '1'} : null,
+  ).toString();
+
   String get id {
+    if (episodeId case final episode?) return 'ep$episode';
     if (cid case final cid?) return '$bvid:$cid';
-    return page > 1 ? '$bvid:p$page' : bvid;
+    return page > 1 ? '$bvid:p$page' : bvid ?? '';
   }
 
   /// Whether [other] is this same video and same part.
@@ -44,14 +58,15 @@ final class SyncVideoRef {
   /// two references are matched on whatever they have in common: the same
   /// [cid] settles it, and otherwise both must resolve to the same page.
   bool matches(SyncVideoRef other) {
+    if (episodeId != null || other.episodeId != null) {
+      return episodeId == other.episodeId;
+    }
     if (bvid != other.bvid) return false;
     if (cid != null && other.cid != null) return cid == other.cid;
     return page == other.page;
   }
 
-  /// Parses a page URL shared by another member. Returns null for anything
-  /// that is not a plain UGC video: bangumi, festival, live and foreign hosts
-  /// cannot be synced here.
+  /// Parses UGC pages and exact episode links from the room.
   static SyncVideoRef? parse(Object? raw) {
     if (raw is! String || raw.isEmpty || raw.length > 2048) return null;
     final Uri url;
@@ -61,8 +76,13 @@ final class SyncVideoRef {
       return null;
     }
     if (url.host.toLowerCase() != 'www.bilibili.com') return null;
-    if (url.userInfo.isNotEmpty) return null;
+    if ((url.scheme != 'https' && url.scheme != 'http') ||
+        url.userInfo.isNotEmpty) {
+      return null;
+    }
     final path = url.path.replaceFirst(RegExp(r'/+$'), '');
+    final episode = _episodePath.firstMatch(path)?.group(1);
+    if (episode != null) return SyncVideoRef.episode(episode);
     final String? bvid;
     if (path.startsWith('/video/')) {
       bvid = path.substring('/video/'.length);
@@ -92,12 +112,13 @@ final class SyncVideoRef {
   @override
   bool operator ==(Object other) =>
       other is SyncVideoRef &&
+      episodeId == other.episodeId &&
       bvid == other.bvid &&
       cid == other.cid &&
       page == other.page;
 
   @override
-  int get hashCode => Object.hash(bvid, cid, page);
+  int get hashCode => Object.hash(bvid, cid, page, episodeId);
 
   @override
   String toString() => url.toString();

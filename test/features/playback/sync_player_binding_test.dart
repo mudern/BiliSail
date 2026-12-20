@@ -261,5 +261,54 @@ void main() {
         expect(session.calls, isEmpty);
       },
     );
+
+    test('pauses ahead of an autoplay that has not started yet', () async {
+      create();
+      // Ready, and about to play, but not playing yet.
+      session.report(phase: PlaybackPhase.ready, desiredPlaying: true);
+      binding.onRemotePlayback(_remote(position: 0, sequence: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(session.calls, contains('pause'));
+    });
+
+    test('holds the pause when autoplay wins the race', () async {
+      create();
+      binding.onRemotePlayback(_remote(position: 60, seek: true));
+      await Future<void>.delayed(Duration.zero);
+      session.calls.clear();
+      // The engine started anyway while our pause was still on its way.
+      session.report(
+        phase: PlaybackPhase.playing,
+        position: const Duration(seconds: 60),
+      );
+      await Future<void>.delayed(Duration.zero);
+      expect(session.calls, contains('pause'));
+      expect(reported, isEmpty);
+    });
+
+    test(
+      'does not report the seek it asked for when the engine starts late',
+      () async {
+        create();
+        binding.onRemotePlayback(_remote(position: 120, seek: true));
+        await Future<void>.delayed(Duration.zero);
+        // A quiet snapshot before the engine gets going must not read as the
+        // seek having finished.
+        session.report(position: Duration.zero);
+        session.report(position: const Duration(seconds: 120));
+        await Future<void>.delayed(Duration.zero);
+        expect(reported, isEmpty);
+      },
+    );
+
+    test('stops waiting for a seek that never lands', () async {
+      create();
+      binding.onRemotePlayback(_remote(position: 120, seek: true));
+      await Future<void>.delayed(Duration.zero);
+      clock.advance(const Duration(seconds: 6));
+      session.report(position: Duration.zero);
+      await session.play();
+      expect(reported.map((c) => c.playing), [true]);
+    });
   });
 }

@@ -41,6 +41,18 @@ void main() {
       );
     });
 
+    test('maps an exact episode link to the episode route', () {
+      const episode = SyncVideoRef.episode('123');
+      expect(
+        SyncVideoRef.parse('https://www.bilibili.com/bangumi/play/ep123/?t=5'),
+        episode,
+      );
+      expect(episode.location, '/pgc/episode/123');
+      expect(episode.id, 'ep123');
+      expect(episode.matches(const SyncVideoRef.episode('124')), isFalse);
+      expect(episode.matches(const SyncVideoRef(bvid: _bvid)), isFalse);
+    });
+
     test('rejects foreign hosts, lookalikes and non-video pages', () {
       expect(
         SyncVideoRef.parse('https://www.bilibili.com.example.com/video/$_bvid'),
@@ -52,7 +64,7 @@ void main() {
         isNull,
       );
       expect(
-        SyncVideoRef.parse('https://www.bilibili.com/bangumi/play/ep1'),
+        SyncVideoRef.parse('https://www.bilibili.com/bangumi/play/ss1'),
         isNull,
       );
       expect(SyncVideoRef.parse('https://live.bilibili.com/123'), isNull);

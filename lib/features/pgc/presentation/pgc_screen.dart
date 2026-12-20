@@ -109,6 +109,21 @@ final class _PgcScreenState extends ConsumerState<PgcScreen> {
     super.didChangeDependencies();
     final link = ContentLinkScope.of(context);
     if (link != _contentLink) {
+      final episodeId = _fromWidget().episodeId;
+      if (link.requestId != null &&
+          link.requestId != _contentLink?.requestId &&
+          episodeId != null) {
+        final locator = _locator;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _locator == locator && _contentLink == link) {
+            final provider = pgcControllerProvider(locator);
+            final selected = ref.read(provider).selectedEpisode;
+            if (selected?.episodeId != episodeId.value) {
+              ref.read(provider.notifier).selectDeepLinkEpisode(episodeId);
+            }
+          }
+        });
+      }
       _contentLink = link;
       if (link.comment != null) {
         _tab = 1;

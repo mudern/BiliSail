@@ -170,7 +170,7 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          '填写与浏览器扩展相同的 Bili-SyncPlay 服务器地址，再创建房间或用邀请码加入。',
+          '与其他设备使用同一个 Bili-SyncPlay 服务器地址。',
           style: TextStyle(color: colors.onSurfaceVariant),
         ),
         const SizedBox(height: 16),
@@ -256,7 +256,7 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
-        if (state.shared != null && shared == null)
+        if (state.sharedTitle != null && shared == null)
           Text(
             '当前共享的页面类型无法在此同步播放',
             style: TextStyle(color: colors.onSurfaceVariant),
@@ -325,7 +325,12 @@ class _SyncRoomDialogState extends State<SyncRoomDialog> {
   }
 
   Future<void> _submit(SyncRoomState state, {required bool join}) async {
-    FocusScope.of(context).unfocus();
+    if (state.phase == SyncRoomPhase.connecting) return;
+    if (TelevisionScope.active(context)) {
+      _closeFocus.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+    }
     if (join) {
       await widget.controller.joinRoom(_server.text, _invite.text);
     } else {

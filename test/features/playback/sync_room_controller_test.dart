@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bilisail/domain/app_failure.dart';
 import 'package:bilisail/domain/video.dart';
 import 'package:bilisail/features/playback/application/sync_room_controller.dart';
@@ -55,6 +57,16 @@ final class _Page {
 
   /// Whether the user is on the page, as the panel reports it.
   bool isLive = true;
+}
+
+final class _SlowCloseConnection extends FakeSyncConnection {
+  final finishClose = Completer<void>();
+
+  @override
+  Future<void> close() async {
+    await finishClose.future;
+    await super.close();
+  }
 }
 
 String _urlOf(String bvid) => 'https://www.bilibili.com/video/$bvid';
@@ -332,6 +344,19 @@ void main() {
       },
     );
 
+    test(
+      'does not reopen a share already seen when browsing another tab',
+      () async {
+        await joined(sharedUrl: _url, playback: _at(_url, 30));
+        final another = _Page(_secondBvid);
+        controller.attach(another.page);
+        await _settle();
+        expect(another.opened, isEmpty);
+        controller.openShared();
+        expect(another.opened.single.bvid, syncTestBvid);
+      },
+    );
+
     test('follows a share through the page the user is on', () async {
       final secondUrl = _urlOf(_secondBvid);
       await joined(sharedUrl: secondUrl, playback: _at(secondUrl, 10));
@@ -506,7 +531,7 @@ void main() {
       'does not follow a page this app cannot play but shows its title',
       () async {
         await joined(
-          sharedUrl: 'https://www.bilibili.com/bangumi/play/ep1',
+          sharedUrl: 'https://www.bilibili.com/bangumi/play/ss1',
           title: 'An episode',
         );
         await _settle();
@@ -526,6 +551,49 @@ void main() {
         await _settle();
         expect(first.opened, isEmpty);
         expect(first.session.calls, containsAll(['seek:60', 'rate:1.5']));
+      },
+    );
+
+    test('sends local controls with the room URL and user intent', () async {
+      const shared = '$_url?p=1';
+      await joined(sharedUrl: shared);
+      await first.session.play();
+      await first.session.pause();
+
+      final payload = connection.payloads.last['playback'] as Map;
+      expect(payload['url'], shared);
+      expect(payload['playState'], 'paused');
+      expect(payload['userInitiated'], isTrue);
+    });
+
+    test('shares an exact episode without requiring UGC metadata', () async {
+      await joined();
+      first.session
+        ..target = const PgcPlaybackTarget('123', cid: '9')
+        ..video = null
+        ..part = null;
+      controller.shareCurrent();
+      final video = connection.payloads.last['video'] as Map;
+      expect(video['url'], 'https://www.bilibili.com/bangumi/play/ep123');
+      expect(video['videoId'], 'ep123');
+    });
+
+    test('follows a peer to an exact episode', () async {
+      const url = 'https://www.bilibili.com/bangumi/play/ep123';
+      await joined(sharedUrl: url, playback: _at(url, 12, playing: false));
+      expect(first.opened.single.location, '/pgc/episode/123');
+    });
+
+    test(
+      'stops reporting from an inactive page before the next room frame',
+      () async {
+        await joined(sharedUrl: _url);
+        first.isLive = false;
+        connection.sent.clear();
+        await first.session.play();
+        expect(connection.sent, isEmpty);
+        controller.refreshPlaybackPage();
+        expect(controller.currentVideo, isNull);
       },
     );
 
@@ -588,6 +656,25 @@ void main() {
       expect(connection.closeCount, 1);
       expect(controller.state.phase, SyncRoomPhase.idle);
       expect(controller.state.error, isNull);
+    });
+
+    test('a late close cannot clear a newer room', () async {
+      final old = _SlowCloseConnection();
+      connection = old;
+      transport.next = old;
+      await joined();
+
+      final closing = controller.leave();
+      final replacement = FakeSyncConnection();
+      transport.next = replacement;
+      await controller.createRoom(_server);
+      replacement.receive(_created.replaceAll('ABC123', 'ABC456'));
+      await _settle();
+      expect(controller.state.roomCode, 'ABC456');
+
+      old.finishClose.complete();
+      await closing;
+      expect(controller.state.roomCode, 'ABC456');
     });
 
     test('stops reporting player changes after leaving', () async {

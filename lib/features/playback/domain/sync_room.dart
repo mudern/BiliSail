@@ -199,7 +199,7 @@ final class SyncRoomState {
   final List<SyncMember> members;
 
   /// Video the room is sharing. Null until someone shares one, or when the
-  /// shared page is not a plain video this app can sync.
+  /// shared page has no playable video or episode identity.
   final SyncVideoRef? shared;
   final String? sharedTitle;
   final SyncPlayback? playback;

@@ -31,6 +31,8 @@ import 'package:bilisail/shared/ui/app_notice.dart';
 import 'package:bilisail/shared/ui/network_avatar.dart';
 import 'package:bilisail/shared/ui/user_follow_button.dart';
 import 'package:bilisail/domain/video.dart';
+import 'package:bilisail/domain/content_link.dart';
+import 'package:bilisail/shared/ui/content_link_scope.dart';
 import 'package:bilisail/domain/playback_mode.dart';
 import 'package:bilisail/features/video/application/video_controller.dart';
 import 'package:bilisail/features/video/application/video_author_controller.dart';
@@ -73,6 +75,47 @@ import 'package:bilisail/features/video/application/playback_queue_controller.da
 import 'package:bilisail/features/video/application/watch_later_queue_registry.dart';
 
 void main() {
+  testWidgets('a new room request can restore P1 on a retained video page', (
+    tester,
+  ) async {
+    final link = ValueNotifier(const ContentLink(page: 1, requestId: '1'));
+    addTearDown(link.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authControllerProvider.overrideWith(_GuestAuthController.new),
+          videoRepositoryProvider.overrideWithValue(const _VideoRepository()),
+          videoExtrasRepositoryProvider.overrideWithValue(_ExtrasRepository()),
+        ],
+        child: InputTestApp(
+          home: Scaffold(
+            body: ValueListenableBuilder(
+              valueListenable: link,
+              builder: (_, value, _) => ContentLinkScope(
+                link: value,
+                child: VideoScreen(
+                  id: const VideoId('BV1xx411c7mD'),
+                  playerBuilder: (_, _, part) => Text('播放分 P ${part.page}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('播放分 P 1'), findsOneWidget);
+    final parts = tester.widget<VideoCollectionPanel>(
+      find.byType(VideoCollectionPanel),
+    );
+    parts.onSelectPart(parts.video.parts.last);
+    await tester.pumpAndSettle();
+    expect(find.text('播放分 P 2'), findsOneWidget);
+    link.value = const ContentLink(page: 1, requestId: '2');
+    await tester.pumpAndSettle();
+    expect(find.text('播放分 P 1'), findsOneWidget);
+  });
+
   testWidgets(
     'TV keeps the same player and disclosure state across details and Back',
     (tester) async {

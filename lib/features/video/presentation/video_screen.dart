@@ -149,8 +149,12 @@ final class _VideoScreenState extends ConsumerState<VideoScreen> {
     super.didChangeDependencies();
     final link = ContentLinkScope.of(context);
     if (link != _contentLink) {
-      if (link.page != _contentLink?.page && link.page != null) {
-        _selectedCid = null;
+      final newRequest =
+          link.requestId != null && link.requestId != _contentLink?.requestId;
+      if (link.page != null &&
+              (link.page != _contentLink?.page || newRequest) ||
+          newRequest && widget.initialCid != null) {
+        _selectedCid = widget.initialCid;
         _interactivePart = null;
       }
       _contentLink = link;
