@@ -3,11 +3,71 @@ import 'dart:typed_data';
 
 import 'package:bili_api/bili_api.dart';
 import 'package:bilisail/core/network/api_requests.dart';
+import 'package:bilisail/domain/recommendation_settings.dart';
 import 'package:bilisail/domain/request_cancellation.dart';
+import 'package:bilisail/features/feed/application/feed_controller.dart';
 import 'package:bilisail/features/feed/data/api_feed_repository.dart';
+import 'package:bilisail/features/feed/domain/popular_feed.dart';
+import 'package:bilisail/shared/application/recommendation_filter_provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('only comprehensive popular omits account cookies on the first and next page', () async {
+    final transport = _Transport();
+    final requests = ApiRequests();
+    final api = BiliApiClient(transport: transport, sessionProvider: requests);
+    addTearDown(api.close);
+    api.cookieJar.receive(Uri.https('api.bilibili.com'), [
+      'SESSDATA=fixture; Domain=.bilibili.com; Path=/; Secure',
+      'DedeUserID=7; Domain=.bilibili.com; Path=/; Secure',
+    ]);
+    final guest = ApiFeedRepository.guest(
+      api,
+      requests,
+      appIdentity: null,
+      transport: transport,
+    );
+    addTearDown(guest.api.close);
+    final container = ProviderContainer(
+      overrides: [
+        feedRepositoryProvider.overrideWithValue(
+          ApiFeedRepository(api, requests),
+        ),
+        guestFeedRepositoryProvider.overrideWithValue(guest),
+        recommendationSettingsProvider.overrideWithValue(
+          RecommendationSettings(popularAsGuest: true),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(feedControllerProvider.notifier);
+    await controller.selectPopular();
+    await controller.loadMore();
+    await controller.selectPopularSection(PopularSection.weekly);
+    await controller.selectPopularSection(PopularSection.precious);
+    await container.read(rankingCategoriesProvider.future);
+    await controller.selectPopularSection(PopularSection.ranking);
+    expect(transport.requests.map((uri) => uri.path), [
+      '/x/web-interface/popular',
+      '/x/web-interface/popular',
+      '/x/web-interface/nav',
+      '/x/web-interface/popular/series/list',
+      '/x/web-interface/popular/series/one',
+      '/x/web-interface/popular/precious',
+      '/x/kv-frontend/namespace/data',
+      '/x/web-interface/ranking/v2',
+    ]);
+    for (final cookie in transport.cookies.take(2)) {
+      expect(cookie, isNot(contains('SESSDATA')));
+      expect(cookie, isNot(contains('DedeUserID')));
+    }
+    for (final cookie in transport.cookies.skip(2)) {
+      expect(cookie, contains('SESSDATA=fixture'));
+      expect(cookie, contains('DedeUserID=7'));
+    }
+  });
+
   test(
     'ranking and video feeds use their own official directory orders',
     () async {
@@ -85,6 +145,7 @@ void main() {
 
 final class _Transport implements ApiTransport {
   final List<Uri> requests = [];
+  final List<String> cookies = [];
 
   @override
   Future<ApiHttpResponse> get(
@@ -94,6 +155,7 @@ final class _Transport implements ApiTransport {
     ApiCancellation? cancellation,
   }) async {
     requests.add(uri);
+    cookies.add(headers['Cookie'] ?? '');
     final Object data;
     if (uri.path.endsWith('/nav')) {
       data = {
@@ -149,6 +211,14 @@ final class _Transport implements ApiTransport {
         'stat': {'view': 42, 'danmaku': 2},
       };
       data = switch (uri.path) {
+        '/x/web-interface/popular/series/list' => {
+          'list': [
+            {'number': 10, 'name': '第10期'},
+          ],
+        },
+        '/x/web-interface/popular' ||
+        '/x/web-interface/popular/series/one' ||
+        '/x/web-interface/popular/precious' ||
         '/x/web-interface/ranking/v2' => {
           'list': [entry],
         },

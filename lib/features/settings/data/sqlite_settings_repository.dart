@@ -12,7 +12,7 @@ import '../domain/settings_repository.dart';
 
 class SqliteSettingsRepository implements SettingsRepository {
   static const _snapshotKey = 'preferences.v1';
-  static const _snapshotVersion = 78;
+  static const _snapshotVersion = 82;
   static const _firstDouyinSnapshotVersion = 62;
 
   SqliteSettingsRepository(
@@ -139,6 +139,11 @@ class SqliteSettingsRepository implements SettingsRepository {
               .where((item) => item.name == decoded['sidebarStyle'])
               .firstOrNull ??
           AppSettings.defaultSidebarStyle,
+      wideTabAlignment:
+          WideTabAlignment.values
+              .where((item) => item.name == decoded['wideTabAlignment'])
+              .firstOrNull ??
+          AppSettings.defaultWideTabAlignment,
       navigationBarMode:
           NavigationBarMode.values
               .where((item) => item.name == decoded['navigationBarMode'])
@@ -231,6 +236,7 @@ class SqliteSettingsRepository implements SettingsRepository {
       autoPlay: boolean('autoPlay', true),
       featuredAutoPlay: boolean('featuredAutoPlay', true),
       backgroundPlayback: boolean('backgroundPlayback', true),
+      allowAudioMixing: boolean('allowAudioMixing', false),
       defaultShowComments: boolean('defaultShowComments', false),
       autoCollapsePlaybackSidebar: boolean(
         'autoCollapsePlaybackSidebar',
@@ -435,6 +441,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'showFeaturedNavigation': value.showFeaturedNavigation,
         'fullTextTooltips': value.fullTextTooltips,
         'sidebarStyle': value.sidebarStyle.name,
+        'wideTabAlignment': value.wideTabAlignment.name,
         'sidebarCollapsed': value.sidebarCollapsed,
         'responsiveLayout': {
           'videoGridMinWidths': value.responsiveLayout.videoGridMinWidths,
@@ -499,6 +506,7 @@ class SqliteSettingsRepository implements SettingsRepository {
         'autoPlay': value.autoPlay,
         'featuredAutoPlay': value.featuredAutoPlay,
         'backgroundPlayback': value.backgroundPlayback,
+        'allowAudioMixing': value.allowAudioMixing,
         'defaultShowComments': value.defaultShowComments,
         'autoCollapsePlaybackSidebar': value.autoCollapsePlaybackSidebar,
         'videoCardHoverPlayback': value.videoCardHoverPlayback,

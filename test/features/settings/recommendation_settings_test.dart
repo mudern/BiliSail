@@ -1,3 +1,5 @@
+import '../../support/settings_choice.dart';
+
 import 'dart:convert';
 
 import 'package:bilisail/core/storage/app_database.dart';
@@ -15,6 +17,79 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('guest switches default off and persist independently', () async {
+    final database = AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final repository = SqliteSettingsRepository(database);
+    (bool, bool, bool, bool) flags(RecommendationSettings s) =>
+        (s.homeAsGuest, s.popularAsGuest, s.featuredAsGuest, s.liveAsGuest);
+    for (final value in <Object?>[null, 1, 'true', []]) {
+      await database.writeSetting(
+        'preferences.v1',
+        jsonEncode({
+          'schemaVersion': 79,
+          'recommendations': {
+            if (value != null) ...{
+              'homeAsGuest': value,
+              'popularAsGuest': value,
+              'featuredAsGuest': value,
+              'liveAsGuest': value,
+            },
+          },
+        }),
+      );
+      expect(flags((await repository.load()).recommendations), (
+        false,
+        false,
+        false,
+        false,
+      ));
+    }
+    await database.writeSetting(
+      'preferences.v1',
+      jsonEncode({
+        'schemaVersion': 80,
+        'recommendations': {
+          'homeAsGuest': true,
+          'featuredAsGuest': true,
+          'liveAsGuest': true,
+        },
+      }),
+    );
+    expect(flags((await repository.load()).recommendations), (
+      true,
+      false,
+      true,
+      true,
+    ));
+    for (final (home, popular, featured, live) in [
+      (true, false, false, false),
+      (false, true, false, false),
+      (false, false, true, false),
+      (false, false, false, true),
+    ]) {
+      final settings = await repository.load();
+      await repository.save(
+        settings.copyWith(
+          recommendations: settings.recommendations
+              .copyWith(
+                homeAsGuest: home,
+                popularAsGuest: popular,
+                featuredAsGuest: featured,
+                liveAsGuest: live,
+              )
+              .copyWith(keepPrevious: true),
+        ),
+      );
+      expect(flags((await repository.load()).recommendations), (
+        home,
+        popular,
+        featured,
+        live,
+      ));
+    }
+  });
+
   test('saved recommendation sources persist and missing values use platform defaults', () async {
     final database = AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -106,14 +181,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final group = find.byKey(const ValueKey('recommendation-like-ratio'));
-    final custom = find.descendant(
-      of: group,
-      matching: find.widgetWithText(ActionChip, '自定义'),
-    );
-    await tester.ensureVisible(custom);
-    await tester.pumpAndSettle();
-    await tester.tap(custom);
-    await tester.pumpAndSettle();
+    await chooseSetting(tester, '最低点赞率', '自定义');
     final field = find.byKey(const ValueKey('recommendation-custom-threshold'));
     await tester.enterText(field, '101');
     await tester.tap(find.widgetWithText(FilledButton, '保存'));
@@ -124,9 +192,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(repository.value.recommendations.minimumLikeRatio, 7);
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '7%')).selected,
-      isTrue,
+      find.descendant(of: group, matching: find.text('7%')),
+      findsOneWidget,
     );
+    await chooseSetting(tester, '最低点赞率', '7%');
+    expect(repository.value.recommendations.minimumLikeRatio, 7);
     expect(tester.takeException(), isNull);
   });
   test(
@@ -154,6 +224,10 @@ void main() {
       );
       final selected = RecommendationSettings(
         appColumn: 3,
+        homeAsGuest: true,
+        popularAsGuest: true,
+        featuredAsGuest: true,
+        liveAsGuest: true,
         openStoryCardsInFeed: true,
         reportInteractions: false,
         keepPrevious: true,
@@ -191,7 +265,7 @@ void main() {
         jsonDecode(
           (await database.readSetting('preferences.v1'))!,
         )['schemaVersion'],
-        78,
+        82,
       );
     },
   );
@@ -222,7 +296,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('推荐流设置'), findsOneWidget);
+        expect(find.text('推荐与精选'), findsOneWidget);
         final columns = find.byKey(const ValueKey('recommendation-app-column'));
         Finder choice(int column) => find.descendant(
           of: columns,
@@ -266,6 +340,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(repository.value.recommendations.reportInteractions, failSave);
         expect(tester.widget<SwitchListTile>(reporting).value, failSave);
+        expect(find.text('使用游客身份获取推荐'), findsOneWidget);
+        for (final (title, key) in [
+          ('首页推荐', 'homeAsGuest'),
+          ('综合热门', 'popularAsGuest'),
+          ('精选与上下滑', 'featuredAsGuest'),
+          ('直播推荐', 'liveAsGuest'),
+        ]) {
+          final guest = find.widgetWithText(SwitchListTile, title);
+          await tester.ensureVisible(guest);
+          expect(tester.widget<SwitchListTile>(guest).value, isFalse);
+          await tester.tap(guest);
+          await tester.pumpAndSettle();
+          expect(repository.value.recommendations.toJson()[key], !failSave);
+          expect(tester.widget<SwitchListTile>(guest).value, !failSave);
+        }
         final toggle = find.widgetWithText(SwitchListTile, '保留首页推荐刷新');
         await tester.ensureVisible(toggle);
         expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
@@ -289,6 +378,10 @@ void main() {
             RecommendationSource.app,
           );
           expect(repository.value.recommendations.keepPrevious, isFalse);
+          expect(repository.value.recommendations.homeAsGuest, isFalse);
+          expect(repository.value.recommendations.popularAsGuest, isFalse);
+          expect(repository.value.recommendations.featuredAsGuest, isFalse);
+          expect(repository.value.recommendations.liveAsGuest, isFalse);
           expect(repository.value.recommendations.appColumn, 4);
           expect(
             repository.value.recommendations.openStoryCardsInFeed,

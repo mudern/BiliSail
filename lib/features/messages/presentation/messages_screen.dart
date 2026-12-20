@@ -163,7 +163,7 @@ class _MessagesScreenState extends ConsumerState<MessagesScreen> {
           if (mounted &&
               _visibleAccount == visibleAccount &&
               WorkspaceActivity.isActive(context)) {
-            ref.read(inboxVisitProvider.notifier).opened();
+            ref.read(messagesControllerProvider.notifier).inboxOpened();
           }
         });
       }
@@ -615,6 +615,7 @@ class _MessageSections extends ConsumerWidget {
       height: PageTabStyle.integratedBarHeight,
       child: NavigationToolbar(
         middle: strip,
+        centerMiddle: PageToolbarLeading.centerTabsOf(context),
         middleSpacing: 0,
         trailing: Padding(
           padding: const EdgeInsets.only(right: 12),

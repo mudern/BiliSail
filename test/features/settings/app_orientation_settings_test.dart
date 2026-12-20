@@ -187,7 +187,7 @@ void main() {
       final snapshot = jsonDecode(
         (await database.readSetting('preferences.v1'))!,
       ) as Map<String, Object?>;
-      expect(snapshot['schemaVersion'], 78);
+      expect(snapshot['schemaVersion'], 82);
       expect(snapshot['orientation'], 'landscape');
       await container
           .read(settingsControllerProvider.notifier)
@@ -325,6 +325,7 @@ void main() {
       ]) {
         final choice = find.widgetWithText(ChoiceChip, label).first;
         await tester.ensureVisible(choice);
+        await tester.pumpAndSettle();
         await tester.tap(choice);
         await tester.pumpAndSettle();
         expect(repository.value.orientation, orientation);

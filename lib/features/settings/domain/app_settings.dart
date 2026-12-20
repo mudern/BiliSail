@@ -48,6 +48,8 @@ enum NavigationBarMode { automatic, bottom, sidebar }
 
 enum SidebarStyle { automatic, expanded, compact }
 
+enum WideTabAlignment { left, center }
+
 enum DynamicPageTab { dynamic, videoDynamic }
 
 enum PlayerControlsMode { click, dynamic }
@@ -135,6 +137,7 @@ typedef PlaybackCacheSettings = ({
 final class AppSettings {
   static const defaultFont = AppFontPreference.douyinSans;
   static const defaultSidebarStyle = SidebarStyle.compact;
+  static const defaultWideTabAlignment = WideTabAlignment.left;
   static const defaultNavigationMode = WorkspaceNavigationMode.singlePage;
   static const defaultTvSafeInsetPercent = 4;
   static const maxTvSafeInsetPercent = 10;
@@ -166,6 +169,7 @@ final class AppSettings {
     this.showFeaturedNavigation = true,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
+    this.wideTabAlignment = defaultWideTabAlignment,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -191,6 +195,7 @@ final class AppSettings {
     this.autoPlay = true,
     this.featuredAutoPlay = true,
     this.backgroundPlayback = true,
+    this.allowAudioMixing = false,
     this.defaultShowComments = false,
     this.autoCollapsePlaybackSidebar = false,
     this.videoCardHoverPlayback = true,
@@ -284,6 +289,7 @@ final class AppSettings {
     this.showFeaturedNavigation = true,
     this.fullTextTooltips = true,
     this.sidebarStyle = defaultSidebarStyle,
+    this.wideTabAlignment = defaultWideTabAlignment,
     this.sidebarCollapsed = false,
     this.responsiveLayout = const ResponsiveLayoutSettings.defaults(),
     this.defaultDynamicTab = DynamicPageTab.dynamic,
@@ -322,6 +328,7 @@ final class AppSettings {
        autoPlay = true,
        featuredAutoPlay = true,
        backgroundPlayback = true,
+       allowAudioMixing = false,
        defaultShowComments = false,
        autoCollapsePlaybackSidebar = false,
        continuousPlayback = false,
@@ -394,6 +401,7 @@ final class AppSettings {
   final bool showFeaturedNavigation;
   final bool fullTextTooltips;
   final SidebarStyle sidebarStyle;
+  final WideTabAlignment wideTabAlignment;
   final bool sidebarCollapsed;
   final ResponsiveLayoutSettings responsiveLayout;
   final DynamicPageTab defaultDynamicTab;
@@ -439,6 +447,7 @@ final class AppSettings {
   final bool autoPlay;
   final bool featuredAutoPlay;
   final bool backgroundPlayback;
+  final bool allowAudioMixing;
   final bool defaultShowComments;
   final bool autoCollapsePlaybackSidebar;
   final bool videoCardHoverPlayback;
@@ -549,6 +558,7 @@ final class AppSettings {
     bool? showFeaturedNavigation,
     bool? fullTextTooltips,
     SidebarStyle? sidebarStyle,
+    WideTabAlignment? wideTabAlignment,
     bool? sidebarCollapsed,
     ResponsiveLayoutSettings? responsiveLayout,
     DynamicPageTab? defaultDynamicTab,
@@ -573,6 +583,7 @@ final class AppSettings {
     bool? autoPlay,
     bool? featuredAutoPlay,
     bool? backgroundPlayback,
+    bool? allowAudioMixing,
     bool? defaultShowComments,
     bool? autoCollapsePlaybackSidebar,
     bool? videoCardHoverPlayback,
@@ -656,6 +667,7 @@ final class AppSettings {
         showFeaturedNavigation ?? this.showFeaturedNavigation,
     fullTextTooltips: fullTextTooltips ?? this.fullTextTooltips,
     sidebarStyle: sidebarStyle ?? this.sidebarStyle,
+    wideTabAlignment: wideTabAlignment ?? this.wideTabAlignment,
     sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     responsiveLayout: responsiveLayout ?? this.responsiveLayout,
     defaultDynamicTab: defaultDynamicTab ?? this.defaultDynamicTab,
@@ -687,6 +699,7 @@ final class AppSettings {
     autoPlay: autoPlay ?? this.autoPlay,
     featuredAutoPlay: featuredAutoPlay ?? this.featuredAutoPlay,
     backgroundPlayback: backgroundPlayback ?? this.backgroundPlayback,
+    allowAudioMixing: allowAudioMixing ?? this.allowAudioMixing,
     defaultShowComments: defaultShowComments ?? this.defaultShowComments,
     autoCollapsePlaybackSidebar:
         autoCollapsePlaybackSidebar ?? this.autoCollapsePlaybackSidebar,

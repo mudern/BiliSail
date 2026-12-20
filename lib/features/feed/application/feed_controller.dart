@@ -19,6 +19,10 @@ final feedRepositoryProvider = Provider<FeedRepository>(
   (ref) => throw UnimplementedError('FeedRepository must be provided by app'),
 );
 
+final guestFeedRepositoryProvider = Provider<FeedRepository>(
+  (ref) => throw UnimplementedError('Guest feed must be provided by app'),
+);
+
 final feedCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
   ref.onDispose(cancellation.cancel);
@@ -26,6 +30,10 @@ final feedCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
       .read(feedRepositoryProvider)
       .loadCategories(cancellation: cancellation);
 }, retry: (_, _) => null);
+
+final _popularAsGuest = recommendationSettingsProvider.select(
+  (settings) => settings.popularAsGuest,
+);
 
 final rankingCategoriesProvider = FutureProvider<List<VideoCategory>>((ref) {
   final cancellation = RequestCancellation();
@@ -67,6 +75,7 @@ final class FeedState {
   final int? weeklyIssue;
   final List<PopularWeek> weeklyIssues;
   bool get popular => channel == HomeChannel.popular;
+  bool get _isPopularAll => popular && popularSection == PopularSection.all;
   final bool hasMore;
   final bool loadingMore;
   final bool refreshing;
@@ -225,7 +234,8 @@ final class FeedController extends Notifier<FeedState> {
       if (_recommendationKey == next) return;
       final identityChanged =
           _recommendationKey.source == next.source &&
-          _recommendationKey.identity != next.identity;
+          (_recommendationKey.identity != next.identity ||
+              _recommendationKey.asGuest != next.asGuest);
       _recommendationKey = next;
       _appRecommendationCursor = '0';
       _failedAppRefresh = null;
@@ -255,6 +265,7 @@ final class FeedController extends Notifier<FeedState> {
         state = state.copyWith();
       }
     });
+    ref.listen(_popularAsGuest, (_, _) => _resetPopularAll());
     ref.listen(
       recommendationFilterProvider,
       (_, filter) => _applyPreferences(filter),
@@ -281,6 +292,22 @@ final class FeedController extends Notifier<FeedState> {
       _failedAppRefresh = null;
     });
     return const FeedState();
+  }
+
+  void _resetPopularAll() {
+    // The channel snapshot tracks the last visited section, which can be a
+    // different list from the one affected by this setting.
+    if (_savedChannels[HomeChannel.popular]?.$1._isPopularAll == true) {
+      _savedChannels.remove(HomeChannel.popular);
+    }
+    final saved = _savedPopular.remove(PopularSection.all);
+    if (state._isPopularAll) {
+      unawaited(refresh());
+    } else if (saved != null) {
+      _itemIndices.remove(_indexKey(saved.$1));
+      // Notify the retained pane without refreshing the active section.
+      state = state.copyWith();
+    }
   }
 
   RecommendationSurface _surface(FeedState value) =>
@@ -761,19 +788,22 @@ final class FeedController extends Notifier<FeedState> {
     bool reloadWeeklyIndex = false,
     AppRecommendationRequest? appRequest,
   }) async {
-    final repository = ref.read(feedRepositoryProvider);
-    if (state.channel == HomeChannel.recommended &&
-        ref.read(recommendationQueryKeyProvider).source ==
-            RecommendationSource.desktop) {
+    final recommended = state.channel == HomeChannel.recommended;
+    final asGuest = recommended
+        ? _recommendationKey.asGuest
+        : state._isPopularAll && ref.read(_popularAsGuest);
+    final repository = ref.read(
+      asGuest ? guestFeedRepositoryProvider : feedRepositoryProvider,
+    );
+    if (recommended &&
+        _recommendationKey.source == RecommendationSource.desktop) {
       if (repository is! DesktopRecommendationFeedRepository) {
         throw const AppFailure(AppFailureKind.protocol, '当前推荐服务暂不支持桌面端来源');
       }
       return (repository as DesktopRecommendationFeedRepository)
           .loadDesktopRecommendations(page: page, cancellation: cancellation);
     }
-    if (state.channel == HomeChannel.recommended &&
-        ref.read(recommendationQueryKeyProvider).source ==
-            RecommendationSource.app) {
+    if (recommended && _recommendationKey.source == RecommendationSource.app) {
       if (repository is! AppRecommendationFeedRepository) {
         throw const AppFailure(AppFailureKind.protocol, '当前推荐服务暂不支持 App 来源');
       }

@@ -12,7 +12,6 @@ import 'package:go_router/go_router.dart';
 
 import '../shared/ui/app_dialog.dart';
 import '../shared/ui/app_notice.dart';
-import '../shared/ui/page_toolbar.dart';
 import '../domain/article_address.dart';
 import '../domain/video.dart';
 import '../features/downloads/domain/download_models.dart';
@@ -23,7 +22,6 @@ import '../domain/user.dart';
 import '../core/platform/external_links.dart';
 import '../core/platform/message_webview.dart';
 import '../core/platform/window_size_policy.dart';
-import '../core/presentation/page_back_scope.dart';
 import '../features/profile/domain/profile_repository.dart';
 import '../features/messages/application/messages_controller.dart';
 import '../features/messages/presentation/messages_screen.dart';
@@ -155,6 +153,7 @@ GoRouter createBiliRouter({
             showFeaturedNavigation: settings.showFeaturedNavigation,
             predictiveBackEnabled: settings.predictiveBackEnabled,
             sidebarStyle: settings.sidebarStyle,
+            wideTabAlignment: settings.wideTabAlignment,
             navigationBarBreakpoint:
                 settings.responsiveLayout.navigationBarBreakpoint,
             sidebarExpandedWidth:
@@ -533,11 +532,15 @@ final class _WorkspacePage extends ConsumerWidget {
 
   Widget _featuredPage(BuildContext context, Uri location) => Consumer(
     builder: (context, ref, _) {
-      final repo = ref.watch(feedRepositoryProvider);
+      final settings = ref.watch(recommendationSettingsProvider);
+      final repo = ref.watch(
+        settings.featuredAsGuest
+            ? guestFeedRepositoryProvider
+            : feedRepositoryProvider,
+      );
       if (repo is! FeaturedFeedRepository) {
         return const StateView.empty(message: '精选服务暂不可用');
       }
-      final settings = ref.watch(recommendationSettingsProvider);
       final source = featuredSourceForPlatform(
         settings.featuredSource,
         Theme.of(context).platform,
@@ -594,7 +597,13 @@ final class _WorkspacePage extends ConsumerWidget {
       return FeaturedVideoScreen(
         onSearchTag: (tag) => _searchVideoTag(context, tag),
         onReturnToVideo: returnsToVideo ? restoreVideo : null,
-        key: ValueKey((source, identityRevision, settings.filterKey, seed)),
+        key: ValueKey((
+          source,
+          identityRevision,
+          settings.featuredAsGuest,
+          settings.filterKey,
+          seed,
+        )),
         createController: () => FeaturedFeedController(
           repo as FeaturedFeedRepository,
           source,
@@ -688,37 +697,19 @@ final class _WorkspacePage extends ConsumerWidget {
       if (canReturn) context.go(origin.toString());
     }
 
-    return PageBackHandler(
-      enabled: canReturn,
-      onBack: () {
-        back();
-        return true;
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (canReturn && !PageToolbarLeading.integratedOf(context))
-            BackButton(onPressed: back),
-          Expanded(
-            child: SettingsScreen(
-              key: PageStorageKey('settings-${tab.id}'),
-              category: SettingsCategory.fromName(
-                uri.queryParameters['section'],
-              ),
-              onCategoryChanged: (category) => context.go(
-                Uri(
-                  path: '/settings',
-                  queryParameters: {
-                    ...uri.queryParameters,
-                    'tab': tab.id,
-                    'section': category.name,
-                  },
-                ).toString(),
-              ),
-            ),
-          ),
-        ],
-      ),
+    final section = uri.queryParameters['section'];
+    void go(SettingsCategory? category) {
+      final query = {...uri.queryParameters, 'tab': tab.id}..remove('section');
+      if (category != null) query['section'] = category.name;
+      context.go(Uri(path: '/settings', queryParameters: query).toString());
+    }
+
+    return SettingsScreen(
+      key: PageStorageKey('settings-${tab.id}'),
+      category: section == null ? null : SettingsCategory.fromName(section),
+      onCategoryChanged: go,
+      onDirectory: () => go(null),
+      onExit: canReturn ? back : null,
     );
   }
 

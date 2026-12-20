@@ -27,6 +27,16 @@ final settingsControllerProvider =
       SettingsController.new,
     );
 
+// The UI updates optimistically. A failed guest opt-out must never cause
+// the next feed request to carry account credentials.
+final savedRecommendationsProvider = Provider<RecommendationSettings?>((ref) {
+  ref.watch(settingsControllerProvider);
+  return ref
+      .read(settingsControllerProvider.notifier)
+      ._persisted
+      ?.recommendations;
+});
+
 final class SettingsController extends AsyncNotifier<AppSettings> {
   Future<void> _writeQueue = Future<void>.value();
   AppSettings? _persisted;
@@ -120,6 +130,8 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(fullTextTooltips: value));
   Future<void> setSidebarStyle(SidebarStyle value) =>
       update((current) => current.copyWith(sidebarStyle: value));
+  Future<void> setWideTabAlignment(WideTabAlignment value) =>
+      update((current) => current.copyWith(wideTabAlignment: value));
   Future<void> setSidebarCollapsed(bool value) =>
       update((current) => current.copyWith(sidebarCollapsed: value));
   Future<void> setCardCoverRatio(CardCoverGroup group, CardCoverRatio value) =>
@@ -258,6 +270,9 @@ final class SettingsController extends AsyncNotifier<AppSettings> {
       update((current) => current.copyWith(featuredAutoPlay: value));
   Future<void> setBackgroundPlayback(bool value) =>
       update((current) => current.copyWith(backgroundPlayback: value));
+
+  Future<void> setAllowAudioMixing(bool value) =>
+      update((current) => current.copyWith(allowAudioMixing: value));
   Future<void> setDefaultShowComments(bool value) =>
       update((current) => current.copyWith(defaultShowComments: value));
   Future<void> setAutoCollapsePlaybackSidebar(bool value) =>

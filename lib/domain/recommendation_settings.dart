@@ -11,6 +11,10 @@ final class RecommendationSettings {
     this.source = RecommendationSource.web,
     int appColumn = defaultAppRecommendationColumn,
     this.featuredSource = FeaturedSource.automatic,
+    this.homeAsGuest = false,
+    this.popularAsGuest = false,
+    this.featuredAsGuest = false,
+    this.liveAsGuest = false,
     this.openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
     this.reportInteractions = _defaultReportInteractions,
     this.keepPrevious = false,
@@ -45,6 +49,10 @@ final class RecommendationSettings {
     this.source = RecommendationSource.web,
     this.featuredSource = FeaturedSource.automatic,
   }) : appColumn = defaultAppRecommendationColumn,
+       homeAsGuest = false,
+       popularAsGuest = false,
+       featuredAsGuest = false,
+       liveAsGuest = false,
        openStoryCardsInFeed = _defaultOpenStoryCardsInFeed,
        reportInteractions = _defaultReportInteractions,
        keepPrevious = false,
@@ -68,6 +76,7 @@ final class RecommendationSettings {
   static const maximumDurationSeconds = 604800;
   static const maximumPlayCount = 2147483647;
 
+  final bool homeAsGuest, popularAsGuest, featuredAsGuest, liveAsGuest;
   final bool openStoryCardsInFeed, reportInteractions;
   final bool keepPrevious, showPreviousMarker, exemptFollowed, filterRelated;
   final RecommendationSource source;
@@ -127,6 +136,10 @@ final class RecommendationSettings {
               .where((s) => s.name == value['featuredSource'])
               .firstOrNull ??
           FeaturedSource.automatic,
+      homeAsGuest: flag('homeAsGuest', false),
+      popularAsGuest: flag('popularAsGuest', false),
+      featuredAsGuest: flag('featuredAsGuest', false),
+      liveAsGuest: flag('liveAsGuest', false),
       openStoryCardsInFeed: flag(
         'openStoryCardsInFeed',
         _defaultOpenStoryCardsInFeed,
@@ -151,6 +164,10 @@ final class RecommendationSettings {
     'source': source.name,
     'appColumn': appColumn,
     'featuredSource': featuredSource.name,
+    'homeAsGuest': homeAsGuest,
+    'popularAsGuest': popularAsGuest,
+    'featuredAsGuest': featuredAsGuest,
+    'liveAsGuest': liveAsGuest,
     'openStoryCardsInFeed': openStoryCardsInFeed,
     'reportInteractions': reportInteractions,
     'keepPrevious': keepPrevious,
@@ -168,6 +185,10 @@ final class RecommendationSettings {
     RecommendationSource? source,
     int? appColumn,
     FeaturedSource? featuredSource,
+    bool? homeAsGuest,
+    bool? popularAsGuest,
+    bool? featuredAsGuest,
+    bool? liveAsGuest,
     bool? openStoryCardsInFeed,
     bool? reportInteractions,
     bool? keepPrevious,
@@ -183,6 +204,10 @@ final class RecommendationSettings {
     source: source ?? this.source,
     appColumn: appColumn ?? this.appColumn,
     featuredSource: featuredSource ?? this.featuredSource,
+    homeAsGuest: homeAsGuest ?? this.homeAsGuest,
+    popularAsGuest: popularAsGuest ?? this.popularAsGuest,
+    featuredAsGuest: featuredAsGuest ?? this.featuredAsGuest,
+    liveAsGuest: liveAsGuest ?? this.liveAsGuest,
     openStoryCardsInFeed: openStoryCardsInFeed ?? this.openStoryCardsInFeed,
     reportInteractions: reportInteractions ?? this.reportInteractions,
     keepPrevious: keepPrevious ?? this.keepPrevious,

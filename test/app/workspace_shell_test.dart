@@ -856,7 +856,10 @@ void main() {
       final sidebar = key('workspace-sidebar-region');
       expectLeftAlignedTabs();
       expect(tester.getSize(sidebar).width, 76);
-      expect(tester.getCenter(key('home-channel-strip')).dx, 640);
+      expect(
+        tester.getRect(key('home-channel-strip')).left,
+        closeTo(tester.getRect(key('workspace-search')).right + 10, .1),
+      );
       router.go('/video/BV1234567890');
       await tester.pumpAndSettle();
       final video = key('body-tab-1');
@@ -2464,7 +2467,10 @@ void main() {
           final tools = selected == 'mine' ? findsNothing : findsOneWidget;
           expect(find.byKey(const ValueKey('workspace-common-tools')), tools);
           expect(find.byIcon(Icons.account_circle), tools);
-          expect(find.byKey(const ValueKey('workspace-page-title')), tools);
+          expect(
+            find.byKey(const ValueKey('workspace-page-title')),
+            findsOneWidget,
+          );
           expect(
             find.byKey(const ValueKey('workspace-tab-tab-1')),
             findsNothing,

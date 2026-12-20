@@ -47,6 +47,7 @@ import 'package:bilisail/features/library/presentation/history_screen.dart';
 import 'package:bilisail/features/messages/application/messages_controller.dart';
 import 'package:bilisail/features/messages/domain/message_repository.dart';
 import 'package:bilisail/features/messages/presentation/messages_screen.dart';
+import 'package:bilisail/features/settings/domain/settings_category.dart';
 import 'package:bilisail/features/settings/presentation/settings_screen.dart';
 import 'package:bilisail/features/settings/application/settings_controller.dart';
 import 'package:bilisail/features/settings/domain/app_settings.dart';
@@ -613,7 +614,7 @@ void main() {
   }
 
   testWidgets(
-    'My tabs move between header and profile without losing the selected page',
+    'My tabs stay between the profile and content across layout changes',
     (tester) async {
       final router = await mount(
         tester,
@@ -623,21 +624,16 @@ void main() {
       final header = find.byKey(const ValueKey('workspace-integrated-header'));
       final profile = find.byKey(const ValueKey('account-collapsing-profile'));
       final page = tester.state(find.byType(AccountScreen));
-      final pager = tester.element(
-        find.byKey(const ValueKey('account-content-pages')),
-      );
+      final pages = find.byKey(const ValueKey('account-content-pages'));
+      final pager = tester.element(pages);
 
       void check(AccountContentTab selected, {required bool wide}) {
         expect(tester.state(find.byType(AccountScreen)), same(page));
-        expect(
-          tester.element(find.byKey(const ValueKey('account-content-pages'))),
-          same(pager),
-        );
+        expect(tester.element(pages), same(pager));
         expect(strip, findsOneWidget);
-        expect(
-          find.descendant(of: header, matching: strip),
-          wide ? findsOneWidget : findsNothing,
-        );
+        expect(find.descendant(of: header, matching: strip), findsNothing);
+        expect(tester.getRect(strip).top, tester.getRect(profile).bottom);
+        expect(tester.getRect(pages).top, tester.getRect(strip).bottom + 1);
         final tabs = tester.widget<PagingTabStrip<AccountContentTab>>(
           find.byType(PagingTabStrip<AccountContentTab>),
         );
@@ -646,11 +642,17 @@ void main() {
         expect(tabs.progress?.value, selected.index.toDouble());
         if (wide) {
           expect(
+            find.descendant(of: header, matching: find.text('我的')),
+            findsOneWidget,
+          );
+          expect(
             tester.getTopLeft(profile).dy,
             tester.getBottomLeft(header).dy,
           );
-        } else {
-          expect(tester.getTopLeft(strip).dy, tester.getBottomLeft(profile).dy);
+          expect(
+            tester.getRect(find.byType(PagingTabStrip<AccountContentTab>)).left,
+            tester.getRect(profile).left + 16,
+          );
         }
       }
 
@@ -852,17 +854,25 @@ void main() {
         for (final systemBack in [false, true]) {
           await tester.tap(openSettings);
           await tester.pumpAndSettle();
-          await tester.tap(
-            find.byKey(const ValueKey('settings-category-cache')),
-          );
+          final cache = find.byKey(const ValueKey('settings-category-cache'));
+          await tester.ensureVisible(cache);
           await tester.pumpAndSettle();
-          expect(back, findsOneWidget);
-          if (systemBack) {
-            await tester.binding.handlePopRoute();
-          } else {
-            await tester.tap(back);
+          await tester.tap(cache);
+          await tester.pumpAndSettle();
+          Future<void> goBack() async {
+            expect(back, findsOneWidget);
+            if (systemBack) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(back);
+            }
+            await tester.pumpAndSettle();
           }
-          await tester.pumpAndSettle();
+
+          await goBack();
+          expect(cache.hitTestable(), findsOneWidget);
+          expect(router.routeInformationProvider.value.uri.path, '/settings');
+          await goBack();
           final location = router.routeInformationProvider.value.uri;
           expect(location.path, '/me');
           expect(location.queryParameters['section'], 'watchLater');
@@ -1123,6 +1133,111 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('wide tab alignment follows settings across retained pages', (
+    tester,
+  ) async {
+    final router = await mount(
+      tester,
+      width: 1440,
+      initialLocation: '/downloads',
+    );
+    final settings = find.byKey(const ValueKey('settings-pages'));
+    final categories = find.byType(PagingTabStrip<SettingsCategory>);
+    final downloadPage = find.byType(DownloadsScreen);
+    final queue = find.byType(PagingTabStrip<bool>);
+    final heading = find.byKey(const ValueKey('workspace-page-heading'));
+    final refresh = find.byTooltip('刷新下载');
+    final reset = find.byKey(const ValueKey('reset-settings'));
+    final originalRefresh = tester.getRect(refresh);
+    expect(tester.getRect(queue).left, tester.getRect(downloadPage).left + 10);
+    await tester.tap(find.text('已完成'));
+    await tester.pumpAndSettle();
+    final filter = find.descendant(
+      of: downloadPage,
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(filter, '测试筛选');
+    FocusManager.instance.primaryFocus?.unfocus();
+
+    router.go('/settings?section=danmaku');
+    await tester.pumpAndSettle();
+    final originalReset = tester.getRect(reset);
+    final originalTitle = tester.getRect(heading);
+    final directory = find.byKey(const ValueKey('settings-category-layout'));
+    final initialPosition = tester.getRect(directory);
+    expect(tester.getRect(categories).left, tester.getRect(settings).left + 10);
+    await tester.tap(directory);
+    await tester.pumpAndSettle();
+    final center = find.widgetWithText(ChoiceChip, '居中');
+    await tester.ensureVisible(center);
+    await tester.pumpAndSettle();
+    await tester.tap(center);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-category-danmaku')));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(categories).dx, tester.getCenter(settings).dx);
+    expect(tester.getRect(directory), initialPosition);
+    expect(tester.getRect(heading), originalTitle);
+    expect(tester.getRect(reset), originalReset);
+
+    router.go('/downloads');
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(queue).dx, tester.getCenter(downloadPage).dx);
+    expect(tester.widget<PagingTabStrip<bool>>(queue).value, isTrue);
+    expect(tester.widget<TextField>(filter).controller?.text, '测试筛选');
+    expect(tester.getRect(refresh), originalRefresh);
+    expect(downloads.initializations, 1);
+
+    router.go('/me?section=downloads');
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(find.byType(PagingTabStrip<AccountContentTab>)).dx,
+      tester.getCenter(find.byType(AccountScreen)).dx,
+    );
+    expect(tester.widget<PagingTabStrip<bool>>(queue).filledSelection, isFalse);
+    expect(tester.getRect(queue).left, tester.getRect(downloadPage).left + 10);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('alignment only moves horizontal message categories', (
+    tester,
+  ) async {
+    await mount(tester, width: 900, initialLocation: '/messages');
+    final messages = find.byType(MessagesScreen);
+    final controller = ProviderScope.containerOf(
+      tester.element(messages),
+      listen: false,
+    ).read(settingsControllerProvider.notifier);
+    final heading = find.byKey(const ValueKey('workspace-page-heading'));
+    final strip = find.byKey(const ValueKey('message-section-strip'));
+    final fans = findMaterialTooltip('新增粉丝');
+    final title = tester.getRect(heading);
+    final action = tester.getRect(fans);
+    expect(tester.getRect(strip).left, tester.getRect(messages).left);
+    await controller.setWideTabAlignment(WideTabAlignment.center);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getCenter(strip).dx,
+      closeTo(tester.getCenter(messages).dx, .1),
+    );
+    expect(tester.getRect(heading), title);
+    expect(tester.getRect(fans), action);
+
+    tester.view.physicalSize = const Size(1280, 820);
+    await tester.pumpAndSettle();
+    final sidebar = find.byKey(const ValueKey('message-sidebar'));
+    final rail = tester.getRect(sidebar);
+    final wideTitle = tester.getRect(heading);
+    await controller.setWideTabAlignment(WideTabAlignment.left);
+    await tester.pumpAndSettle();
+    expect(strip, findsNothing);
+    expect(tester.getRect(sidebar), rail);
+    expect(tester.getRect(heading), wideTitle);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('messages downloads and settings retain one primary workspace', (
     tester,
   ) async {
@@ -1209,7 +1324,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.state(find.byType(SettingsScreen)), same(settingsState));
     expect(
-      tester.widget<SettingsScreen>(find.byType(SettingsScreen)).category.name,
+      tester.widget<SettingsScreen>(find.byType(SettingsScreen)).category?.name,
       'playback',
     );
     expect(find.byKey(const ValueKey('workspace-tab-home')), findsOneWidget);
