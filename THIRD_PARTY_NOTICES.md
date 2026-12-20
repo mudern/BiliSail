@@ -4,6 +4,10 @@ BiliSail 自有源码采用 [GNU General Public License v3.0](LICENSE)（`GPL-3.
 
 Android 的杜比音轨使用 Google AndroidX Media3 ExoPlayer 1.9.2（Apache License 2.0）调用系统媒体组件。播放所需的杜比解码器由设备提供。[AndroidX Media3 源码和许可](https://github.com/androidx/media/tree/1.9.2)
 
+## 2026-12-20 Linux 安全存储错误处理
+
+[flutter_secure_storage_linux 3.0.3](https://pub.dev/packages/flutter_secure_storage_linux/versions/3.0.3)（BSD-3-Clause）在仓库内维护固定[兼容副本](third_party/flutter_secure_storage_linux/UPSTREAM.md)，保留原始 `LICENSE`。本地仅修改原生错误传递方式：libsecret／Secret Service 不可用或密钥环锁定时改由平台通道返回错误响应，避免 libstdc++ 异常穿过 Flutter Linux 引擎的 unwinder 符号导致进程中止。未修改 Pub 缓存，无新增二进制依赖。
+
 ## 2026-11-23 播放组件
 
 当前使用 MIT 许可的 Predidit/media-kit 基线，CKopoer 分支更新 Windows 两个目标的 Native Assets 归档，应用在构建副本中应用设备生命周期修复。Windows 分发目录随附对应版本的构建配置、源码标识和子依赖声明。下文的旧 SDK 构建选项和许可描述对应各自日期的历史二进制。[固定资产清单](https://github.com/CKopoer/media-kit/blob/3493e859fe70dff908ba2fb4070162962f449ef2/media_kit/hook/native_bundles.json) · [Windows 归档与构建来源](windows/native/PREDIDIT_SOURCE.md)

@@ -53,6 +53,10 @@ dependencies:
 dependency_overrides:
   # Retain the existing wakelock API and package_info_plus compatibility.
   wakelock_plus: 1.8.1
+  # Report Secret Service failures through the platform channel instead of
+  # letting a libstdc++ exception unwind through Flutter's Linux engine.
+  flutter_secure_storage_linux:
+    path: third_party/flutter_secure_storage_linux
   media_kit:
     git:
       url: https://github.com/CKopoer/media-kit.git

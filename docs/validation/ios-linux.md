@@ -116,6 +116,8 @@ Ubuntu 24.04 x64（WSL）用本地 `1.3.0+7` 光标测试包解出的 AppDir 生
 
 [打包回归](../../tool/test_linux_deb.py) 用小型 ELF 样本检查实际生成的 DEB，覆盖私有库与宿主依赖区分、桌面入口、GTK 启动钩子以及缺少 WebKit 辅助进程时中止输出。
 
+2026-12-20：Linux 的 `flutter_secure_storage_linux 3.0.3` 改为仓库内兼容副本，libsecret／Secret Service 错误通过平台通道返回，不再抛出跨 Flutter 引擎边界的 C++ 异常。AppImage 在没有可用 Secret Service 时会话中原先 `abort`，修复后 Linux x64 Debug 包在无 Secret Service 的 Xvfb 会话中保持运行并记录 `libsecret_error`，Dart 侧回退游客模式。来源与改动见[第三方说明](../../THIRD_PARTY_NOTICES.md)和[插件来源](../../third_party/flutter_secure_storage_linux/UPSTREAM.md)。
+
 ## Linux 网页登录
 
 2026-11-14：已迁移到 `webview_all 1.5.0`／WebKitGTK 4.1，移除占位插件并开放官网密码／短信入口，补充辅助进程、注入库与依赖打包校验。现行方案和验收边界见[全平台 WebView 迁移](webview-all-linux-2026-11-14.md)。以下为首次接入时的降级记录。
